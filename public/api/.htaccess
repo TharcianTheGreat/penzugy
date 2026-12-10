@@ -1,0 +1,4 @@
+# Az aláhúzással kezdődő segédfájlok (pl. _bootstrap.php) közvetlenül nem hívhatók.
+<FilesMatch "^_">
+    Require all denied
+</FilesMatch>

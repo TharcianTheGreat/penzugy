@@ -1,0 +1,33 @@
+{
+  "id": "./",
+  "name": "Pénzügyi kezelő",
+  "short_name": "Pénzügy",
+  "description": "Személyes pénzügyi kezelő bontásos rögzítéssel",
+  "lang": "hu",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0f766e",
+  "theme_color": "#0f766e",
+  "icons": [
+    { "src": "assets/icons/ikon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "assets/icons/ikon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "assets/icons/ikon-maskable-192.png", "sizes": "192x192", "type": "image/png", "purpose": "maskable" },
+    { "src": "assets/icons/ikon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    {
+      "name": "Új kiadás",
+      "short_name": "Kiadás",
+      "url": "./#/rogzites",
+      "icons": [{ "src": "assets/icons/ikon-192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "Átvezetés",
+      "short_name": "Átvezetés",
+      "url": "./#/atvezetes",
+      "icons": [{ "src": "assets/icons/ikon-192.png", "sizes": "192x192", "type": "image/png" }]
+    }
+  ]
+}

@@ -1,0 +1,6 @@
+.DS_Store
+deploy.env
+adat/config.php
+adat/config.szerver.php
+adat/csatolmanyok/
+adat/mentesek/

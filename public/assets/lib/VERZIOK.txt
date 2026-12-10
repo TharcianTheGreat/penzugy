@@ -1,0 +1,3 @@
+preact 10.29.8  (npm, preact.module.js, preact-hooks.module.js)
+htm 3.1.1       (npm, htm.module.js)
+idb 8.0.4       (npm, build/index.js → idb.module.js)

@@ -1,0 +1,180 @@
+import { useEffect, useState } from 'preact/hooks';
+import { html } from '../html.js';
+import { api } from '../api.js';
+import { Fejlec, Keszul } from '../components/elrendezes.js';
+import { programVerzio } from '../sw-kliens.js';
+import { useSzinkron } from '../adat.js';
+import { hibasakEldobasa, szinkron } from '../sync.js';
+
+const HELYI_GEP = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
+
+function idoSzoveg(iso) {
+  if (!iso) return 'még nem volt';
+  const d = new Date(iso);
+  return d.toLocaleString('hu-HU', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit' });
+}
+
+function SzinkronKartya() {
+  const sz = useSzinkron();
+  const [eldobas, setEldobas] = useState(false);
+  const elteresPerc = sz.oraelteresMp === null ? 0 : Math.round(sz.oraelteresMp / 60);
+
+  return html`
+    <section class="kartya">
+      <div class="kartya-fej">
+        <h2>Szinkron</h2>
+        <button type="button" class="gomb" disabled=${sz.fut} onClick=${() => szinkron()}>
+          ${sz.fut ? 'Folyamatban…' : 'Szinkronizálás most'}
+        </button>
+      </div>
+      <ul class="adatlista">
+        <${Sor} cim="Utolsó sikeres szinkron" ertek=${idoSzoveg(sz.utolso)} />
+        <${Sor} cim="Feltöltésre vár" ertek=${String(sz.fuggo)} allapot=${sz.fuggo ? 'figy' : 'ok'} />
+        <${Sor} cim="Feltöltésre váró fotó" ertek=${String(sz.fotok ?? 0)} allapot=${sz.fotok ? 'figy' : 'ok'} />
+        <${Sor} cim="Elutasított változás" ertek=${String(sz.hibas)} allapot=${sz.hibas ? 'hiba' : 'ok'} />
+        <${Sor} cim="Szerververzió" ertek=${String(sz.verzio)} />
+        ${sz.hiba && html`<${Sor} cim="Legutóbbi hiba" ertek=${sz.hiba} allapot="hiba" />`}
+      </ul>
+      ${Math.abs(elteresPerc) >= 2 &&
+      html`<p class="figyelmeztetes">
+        A tablet órája ${Math.abs(elteresPerc)} perccel ${elteresPerc > 0 ? 'siet' : 'késik'} a szerverhez képest.
+        Ütközésnél a módosítás ideje dönt, ezért érdemes az automatikus időt bekapcsolni.
+      </p>`}
+      ${sz.hibas > 0 &&
+      html`
+        <ul class="hibalista">
+          ${sz.hibak.map((h) => html`<li>${h.tipus}: ${h.hiba}</li>`)}
+        </ul>
+        <div class="gombsor">
+          <button
+            type="button"
+            class="gomb"
+            disabled=${eldobas}
+            onClick=${async () => {
+              if (!confirm('Az elutasított változások elvesznek, és a szerveren lévő változat kerül vissza. Folytatod?')) return;
+              setEldobas(true);
+              await hibasakEldobasa();
+              setEldobas(false);
+            }}
+          >
+            Elutasított változások eldobása
+          </button>
+        </div>
+      `}
+    </section>
+  `;
+}
+
+function Sor({ cim, ertek, allapot }) {
+  return html`
+    <li class="adatsor">
+      <span>${cim}</span>
+      <span class=${'ertek ' + (allapot ?? '')}>${ertek}</span>
+    </li>
+  `;
+}
+
+function IgenNem({ cim, ok }) {
+  return html`<${Sor} cim=${cim} ertek=${ok ? 'igen' : 'nem'} allapot=${ok ? 'ok' : 'hiba'} />`;
+}
+
+function Rendszerallapot() {
+  const [szerver, setSzerver] = useState(null);
+  const [verzio, setVerzio] = useState(null);
+  const [tarhely, setTarhely] = useState(null);
+
+  async function betoltes() {
+    setSzerver(null);
+    setSzerver(await api('allapot.php'));
+    setVerzio(await programVerzio());
+    try {
+      setTarhely(await navigator.storage?.persisted?.());
+    } catch {
+      setTarhely(null);
+    }
+  }
+  useEffect(() => { betoltes(); }, []);
+
+  const a = szerver?.adat;
+
+  return html`
+    <section class="kartya">
+      <div class="kartya-fej">
+        <h2>Rendszerállapot</h2>
+        <button type="button" class="gomb" onClick=${betoltes}>Frissítés</button>
+      </div>
+      <ul class="adatlista">
+        <${Sor} cim="Programverzió" ertek=${verzio ?? 'nincs telepítve (service worker nélkül fut)'} allapot=${verzio ? '' : 'figy'} />
+        <${Sor} cim="Telepített appként fut" ertek=${matchMedia('(display-mode: standalone)').matches ? 'igen' : 'nem (böngészőben)'} />
+        <${Sor} cim="Ablakméret" ertek=${`${innerWidth} × ${innerHeight} px`} />
+        <${IgenNem} cim="Biztonságos eredet (HTTPS vagy localhost)" ok=${window.isSecureContext} />
+        <${IgenNem} cim="Service worker" ok=${'serviceWorker' in navigator} />
+        <${IgenNem} cim="IndexedDB" ok=${'indexedDB' in window} />
+        <${Sor}
+          cim="Tartós tárhely"
+          ertek=${tarhely === true ? 'engedélyezve' : 'nincs engedélyezve (telepített appként általában megkapja)'}
+          allapot=${tarhely === true ? 'ok' : 'figy'}
+        />
+        ${!szerver && html`<${Sor} cim="Szerver" ertek="lekérdezés…" />`}
+        ${szerver && szerver.allapot !== 200 &&
+        html`<${Sor} cim="Szerver" ertek=${a?.hiba ?? 'nem érhető el'} allapot="hiba" />`}
+        ${szerver?.allapot === 200 && html`
+          <${Sor} cim="PHP verzió" ertek=${a.php_verzio} allapot=${a.php_ok ? 'ok' : 'hiba'} />
+          ${Object.entries(a.bovitmenyek).map(([nev, ok]) => html`<${IgenNem} cim=${'Bővítmény: ' + nev} ok=${ok} />`)}
+          <${Sor}
+            cim="Adatbázis"
+            ertek=${a.adatbazis.allapot === 'ok' ? `ok (${a.adatbazis.verzio})` : a.adatbazis.allapot}
+            allapot=${a.adatbazis.allapot === 'ok' ? 'ok' : 'hiba'}
+          />
+          <${Sor}
+            cim="HTTPS"
+            ertek=${a.https ? 'igen' : HELYI_GEP ? 'nem (helyben nem kell)' : 'nem'}
+            allapot=${a.https ? 'ok' : HELYI_GEP ? 'figy' : 'hiba'}
+          />
+          <${Sor}
+            cim="Óraeltérés a szerverhez képest"
+            ertek=${Math.round((Date.parse(a.szerver_ido_utc) - Date.now()) / 1000) + ' mp'}
+          />
+        `}
+      </ul>
+    </section>
+  `;
+}
+
+export function BeallitasokKepernyo({ email, offline, onKilepes }) {
+  const [uzenet, setUzenet] = useState('');
+  const [kilepes, setKilepes] = useState(false);
+
+  async function kilepesKattintas() {
+    setUzenet('');
+    setKilepes(true);
+    const hiba = await onKilepes();
+    setKilepes(false);
+    if (hiba) setUzenet(hiba);
+  }
+
+  return html`
+    <div class="kepernyo">
+      <${Fejlec} cim="Beállítások" />
+      <div class="racs">
+        <section class="kartya">
+          <h2>Fiók</h2>
+          <ul class="adatlista">
+            <${Sor} cim="Belépve" ertek=${email} />
+            ${offline && html`<${Sor} cim="Kapcsolat" ertek="offline (a mentett belépéssel)" allapot="figy" />`}
+          </ul>
+          <div class="gombsor">
+            <button type="button" class="gomb" onClick=${kilepesKattintas} disabled=${kilepes}>Kilépés</button>
+          </div>
+          <p class="hiba uzenet" role="alert">${uzenet}</p>
+        </section>
+        <${SzinkronKartya} />
+        <section class="kartya">
+          <h2>Biztonság és mentés</h2>
+          <${Keszul} cim="PIN-kód, JSON-mentés és visszatöltés, CSV-export" lepes="8" />
+        </section>
+        <div class="szeles"><${Rendszerallapot} /></div>
+      </div>
+    </div>
+  `;
+}
