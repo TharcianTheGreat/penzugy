@@ -1,33 +1,47 @@
 // API-hívások: azonos eredet, a szerveroldali CSRF-ellenőrzéshez szükséges fejlécekkel.
-// Eredmény: { allapot, adat, offline }. Az allapot 0, ha a szerver nem érhető el.
+// Eredmény: { allapot, adat, offline }. Az allapot 0 és offline = true, ha a szerver nem érhető el,
+// nem válaszol időben, vagy a 2xx-es válasz nem a szervertől jött (pl. wifi-bejelentkező oldal).
 
 export const KILEPTETVE_ESEMENY = 'penzugy:kileptetve';
 
-export async function api(utvonal, { metodus = 'GET', adat } = {}) {
+export async function api(utvonal, { metodus = 'GET', adat, idokorlatMs = 0 } = {}) {
   const beallitas = { method: metodus, credentials: 'same-origin', cache: 'no-store', headers: {} };
   if (metodus !== 'GET') {
     beallitas.headers['X-Requested-With'] = 'penzugy';
     beallitas.headers['Content-Type'] = 'application/json';
     beallitas.body = JSON.stringify(adat ?? {});
   }
+  const vezerlo = idokorlatMs > 0 ? new AbortController() : null;
+  const idozito = vezerlo ? setTimeout(() => vezerlo.abort(), idokorlatMs) : null;
+  if (vezerlo) beallitas.signal = vezerlo.signal;
 
-  let valasz;
   try {
-    valasz = await fetch('api/' + utvonal, beallitas);
-  } catch {
-    return { allapot: 0, adat: { hiba: 'A szerver nem érhető el.' }, offline: true };
-  }
+    let valasz;
+    try {
+      valasz = await fetch('api/' + utvonal, beallitas);
+    } catch {
+      return { allapot: 0, adat: { hiba: 'A szerver nem érhető el.' }, offline: true };
+    }
 
-  let json;
-  try {
-    json = await valasz.json();
-  } catch {
-    json = { hiba: 'Érvénytelen válasz a szervertől.' };
-  }
+    let json = null;
+    try {
+      json = await valasz.json();
+    } catch {
+      // nem JSON, vagy közben lejárt az időkorlát
+    }
+    if (!json || typeof json !== 'object' || Array.isArray(json)) {
+      if (valasz.ok) {
+        return { allapot: 0, adat: { hiba: 'Érvénytelen válasz a szervertől (pl. wifi-bejelentkező oldal).' }, offline: true };
+      }
+      json = { hiba: `Szerverhiba (${valasz.status})` };
+    }
 
-  // Lejárt vagy visszavont token: az app visszavált a belépő képernyőre.
-  if (valasz.status === 401 && utvonal !== 'belepes.php' && utvonal !== 'en.php') {
-    dispatchEvent(new CustomEvent(KILEPTETVE_ESEMENY));
+    // Lejárt vagy visszavont token: az app visszavált a belépő képernyőre.
+    if (valasz.status === 401 && utvonal !== 'belepes.php' && utvonal !== 'en.php') {
+      dispatchEvent(new CustomEvent(KILEPTETVE_ESEMENY));
+    }
+    return { allapot: valasz.status, adat: json, offline: false };
+  } finally {
+    clearTimeout(idozito);
   }
-  return { allapot: valasz.status, adat: json, offline: false };
 }

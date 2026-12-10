@@ -38,6 +38,7 @@ const FAJLOK = [
   'assets/js/logic/rogzites.js',
   'assets/js/logic/szures.js',
   'assets/js/logic/egyenleg.js',
+  'assets/js/logic/kimeno.js',
   'assets/js/components/ikon.js',
   'assets/js/components/szambillentyuzet.js',
   'assets/js/components/bolt-valaszto.js',

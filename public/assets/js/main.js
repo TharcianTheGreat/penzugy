@@ -73,11 +73,15 @@ function App() {
     return () => szinkronLeallitasa();
   }, [fiok.allapot]);
 
-  async function onKilepes() {
+  /**
+   * Kilépés. Alapból csak akkor, ha minden fent van a szerveren. A „kenyszer” az elfelejtett PIN-kód
+   * esetére való: ilyenkor a fel nem töltött változások elvesznek, de a felhasználó nem ragad be.
+   */
+  async function onKilepes({ kenyszer = false } = {}) {
     // Előbb minden menjen fel, különben a kilépéssel törölt helyi adatokkal elveszne.
     await szinkron();
     const { fuggo, fotok, hibas } = await kimenoSzam();
-    if (fuggo + fotok + hibas > 0) {
+    if (!kenyszer && fuggo + fotok + hibas > 0) {
       return `Még ${fuggo + fotok + hibas} változás vagy fotó nincs a szerveren (${hibas} elutasítva). Szinkronizálj, vagy dobd el az elutasítottakat a kilépés előtt.`;
     }
     const eredmeny = await kilepes();

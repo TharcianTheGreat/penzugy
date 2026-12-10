@@ -1,6 +1,7 @@
 // Helyi adattár (IndexedDB). A szerver adatainak másolata + a kimenő sor a még fel nem töltött
 // változásokról. Minden helyi mentés egy IndexedDB-tranzakcióban kerül a tárba és a kimenő sorba.
 import { deleteDB, openDB } from 'idb';
+import { hibasLeiras } from './logic/kimeno.js';
 
 const DB_NEV = 'penzugy';
 const DB_VERZIO = 1;
@@ -74,30 +75,48 @@ export async function metaIr(kulcs, ertek) {
  */
 export async function mentes(tipus, rekord) {
   if (!TIPUSOK.includes(tipus) || tipus === 'csatolmany') throw new Error('Nem menthető típus: ' + tipus);
-  const mentendo = {
+  const mentendo = jolFormalt({
     ...rekord,
     id: rekord.id ?? crypto.randomUUID(),
     modositva: new Date().toISOString(),
     torolve: Boolean(rekord.torolve),
-  };
+  });
+  // Törölt tranzakció még fel nem töltött fotói sem kellenek már (a szerver úgyis elutasítaná őket).
+  const fotokTorlese = tipus === 'tranzakcio' && mentendo.torolve;
   const db = await adatbazis();
-  const tx = db.transaction([tipus, 'kimeno'], 'readwrite');
+  const tx = db.transaction([tipus, 'kimeno', ...(fotokTorlese ? ['fotosor'] : [])], 'readwrite');
   const kimeno = tx.objectStore('kimeno');
   const kulcs = `${tipus}:${mentendo.id}`;
   const meglevo = await kimeno.get(kulcs);
   let sorszam = meglevo?.sorszam;
   if (sorszam === undefined) {
-    // A sorrend számít: egy új kategóriának az őt használó tranzakció előtt kell feltöltődnie.
     const utolso = await kimeno.index('sorszam').openCursor(null, 'prev');
     sorszam = (utolso?.value.sorszam ?? 0) + 1;
   }
-  await Promise.all([
-    tx.objectStore(tipus).put(mentendo),
-    kimeno.put({ kulcs, tipus, id: mentendo.id, adat: mentendo, sorszam, hiba: null }),
-    tx.done,
-  ]);
-  ertesites([tipus], 'helyi');
+  await tx.objectStore(tipus).put(mentendo);
+  await kimeno.put({ kulcs, tipus, id: mentendo.id, adat: mentendo, sorszam, hiba: null });
+  if (fotokTorlese) {
+    const fotosor = tx.objectStore('fotosor');
+    for (const foto of await fotosor.getAll()) {
+      if (foto.tranzakcio_id === mentendo.id) await fotosor.delete(foto.id);
+    }
+  }
+  await tx.done;
+  ertesites(fotokTorlese ? [tipus, 'fotosor'] : [tipus], 'helyi');
   return mentendo;
+}
+
+/**
+ * A szövegekből a magányos UTF-16 helyettesítő karakterek cseréje (pl. egy félbevágott emoji).
+ * Ilyet a szerver JSON-olvasója nem fogad el, és az egész szinkronkérést visszadobná.
+ */
+function jolFormalt(ertek) {
+  if (typeof ertek === 'string') return ertek.toWellFormed ? ertek.toWellFormed() : ertek;
+  if (Array.isArray(ertek)) return ertek.map(jolFormalt);
+  if (ertek && typeof ertek === 'object' && !(ertek instanceof Blob)) {
+    return Object.fromEntries(Object.entries(ertek).map(([k, v]) => [k, jolFormalt(v)]));
+  }
+  return ertek;
 }
 
 /** Törlés jelöléssel (így a törlés is szinkronizálható). */
@@ -116,12 +135,21 @@ export async function kimenoLista() {
 export async function kimenoSzam() {
   const lista = await kimenoLista();
   const fotok = await fotosorLista();
-  const hibas = [...lista, ...fotok].filter((k) => k.hiba);
+  const hibak = [
+    ...lista.filter((k) => k.hiba).map((k) => ({ tipus: k.tipus, id: k.id, hiba: k.hiba, ...hibasLeiras(k.tipus, k.adat) })),
+    ...fotok.filter((f) => f.hiba).map((f) => ({
+      tipus: 'foto',
+      id: f.id,
+      hiba: f.hiba,
+      szoveg: 'Blokkfotó',
+      cim: `#/rogzites/${f.tranzakcio_id}`,
+    })),
+  ];
   return {
     fuggo: lista.filter((k) => !k.hiba).length,
     fotok: fotok.filter((f) => !f.hiba).length,
-    hibas: hibas.length,
-    hibak: hibas.map((k) => ({ tipus: k.tipus ?? 'fotó', id: k.id, hiba: k.hiba })),
+    hibas: hibak.length,
+    hibak,
   };
 }
 
@@ -160,7 +188,8 @@ export async function fotoHiba(id, uzenet) {
 }
 
 /**
- * A szerver válasza alapján: elfogadva/regebbi → törlés a sorból, hibas → megjelölés.
+ * A szerver válasza alapján: elfogadva/regebbi → törlés a sorból, hibas → megjelölés,
+ * kesobb (átmeneti szerverhiba) → marad a sorban, a következő szinkron újraküldi.
  * Csak akkor nyúl a tételhez, ha közben nem szerkesztették újra (ugyanaz a módosítási idő).
  * A „regebbi” eredménynél a szerver aktuális változata kerül a helyi tárba.
  */
@@ -181,7 +210,7 @@ export async function eredmenyekAlkalmazasa(elkuldott, eredmenyek) {
         await tx.objectStore(tetel.tipus).put(e.aktualis);
         erintett.add(tetel.tipus);
       }
-    } else {
+    } else if (e.eredmeny === 'hibas') {
       await kimeno.put({ ...jelenlegi, hiba: e.hiba ?? 'Elutasítva' });
     }
   }
@@ -189,7 +218,24 @@ export async function eredmenyekAlkalmazasa(elkuldott, eredmenyek) {
   if (erintett.size) ertesites(erintett, 'szerver');
 }
 
-/** Az elutasított változások eldobása. Utána teljes újraépítés kell, hogy a szerver változata kerüljön vissza. */
+/** Az elutasított változások és fotók újraküldése (pl. ha közben a hivatkozott adat felkerült). */
+export async function hibasakUjraprobalasa() {
+  const db = await adatbazis();
+  const tx = db.transaction(['kimeno', 'fotosor'], 'readwrite');
+  for (const tetel of await tx.objectStore('kimeno').getAll()) {
+    if (tetel.hiba) await tx.objectStore('kimeno').put({ ...tetel, hiba: null });
+  }
+  for (const foto of await tx.objectStore('fotosor').getAll()) {
+    if (foto.hiba) await tx.objectStore('fotosor').put({ ...foto, hiba: null });
+  }
+  await tx.done;
+  ertesites(['fotosor'], 'helyi');
+}
+
+/**
+ * Az elutasított változások eldobása. Utána teljes újraszinkron kell, hogy a szerver változata kerüljön
+ * vissza. A helyi adat addig változatlan marad (offline sem ürül ki az app).
+ */
 export async function hibasakEldobasa() {
   const db = await adatbazis();
   const tx = db.transaction(['kimeno', 'fotosor', 'meta'], 'readwrite');
@@ -201,8 +247,10 @@ export async function hibasakEldobasa() {
   for (const foto of await fotosor.getAll()) {
     if (foto.hiba) await fotosor.delete(foto.id);
   }
-  await tx.objectStore('meta').put(true, 'ujraepites');
+  // Egyedi jelző: egy éppen futó szinkronkör a végén nem törölheti (lásd ujraepitesVege).
+  await tx.objectStore('meta').put(crypto.randomUUID(), 'ujraepites');
   await tx.done;
+  ertesites(['fotosor'], 'helyi');
 }
 
 // Szerverről jött adatok -----------------------------------------------------------------
@@ -228,20 +276,79 @@ export async function szerverValtozasokAlkalmazasa(valtozasok) {
   ertesites(tipusok, 'szerver');
 }
 
+// Teljes újraszinkron -----------------------------------------------------------------------
+//
+// Akkor kell, ha a szerver adatbázisa megváltozott (régebbi állapotra ugrott vissza, vagy újat kapott),
+// illetve elutasított változások eldobása után. A helyi adat közben megmarad: a letöltés rekordonként
+// írja felül, és csak a végén törlődik az, ami a szerveren egyáltalán nincs meg.
+
 /**
- * Teljes újraépítés előtt: a helyi másolat törlése. A kimenő sor megmarad, és a benne lévő
- * változatok visszakerülnek a tárba, hogy a felület ne veszítse el őket.
+ * A szerver adatbázisa megváltozott: minden helyi rekord újra a kimenő sorba kerül az eredeti módosítási
+ * idejével (ami már ott van, az marad). Ha a szerveren újabb változat van, az marad meg („regebbi”);
+ * ami a szerverről elveszett, visszakerül. A teljes újraszinkron jelzőjét adja vissza.
  */
-export async function masolatTorlese() {
+export async function teljesUjraszinkron(adatbazisAzonosito) {
+  const feltoltheto = TIPUSOK.filter((t) => t !== 'csatolmany');
   const db = await adatbazis();
-  const tx = db.transaction([...TIPUSOK, 'kimeno', 'meta'], 'readwrite');
-  for (const tipus of TIPUSOK) await tx.objectStore(tipus).clear();
-  for (const tetel of await tx.objectStore('kimeno').getAll()) {
-    await tx.objectStore(tetel.tipus).put(tetel.adat);
+  const tx = db.transaction([...feltoltheto, 'kimeno', 'meta'], 'readwrite');
+  const kimeno = tx.objectStore('kimeno');
+  let sorszam = (await kimeno.index('sorszam').openCursor(null, 'prev'))?.value.sorszam ?? 0;
+  for (const tipus of feltoltheto) {
+    for (const rekord of await tx.objectStore(tipus).getAll()) {
+      const kulcs = `${tipus}:${rekord.id}`;
+      if (await kimeno.getKey(kulcs)) continue;
+      await kimeno.put({ kulcs, tipus, id: rekord.id, adat: rekord, sorszam: ++sorszam, hiba: null });
+    }
   }
-  await tx.objectStore('meta').put(0, 'verzio');
+  const jelzo = crypto.randomUUID();
+  const meta = tx.objectStore('meta');
+  await meta.put(jelzo, 'ujraepites');
+  await meta.put(0, 'verzio');
+  await meta.put(adatbazisAzonosito ?? '', 'adatbazis');
   await tx.done;
-  ertesites(TIPUSOK, 'szerver');
+  return jelzo;
+}
+
+/**
+ * A teljes újraszinkron végén: ami helyben megvan, de a szerver teljes letöltésében nem szerepelt, és nem
+ * is vár feltöltésre, az a szerveren nem létezik (pl. egy eldobott, elutasított új tétel): törlődik,
+ * a hozzá tartozó, fel nem töltött fotókkal együtt. A kapott halmaz elemei: "<tipus>:<id>".
+ */
+export async function szellemekTorlese(kapott) {
+  const db = await adatbazis();
+  const tx = db.transaction([...TIPUSOK, 'kimeno', 'fotosor'], 'readwrite');
+  const kimeno = tx.objectStore('kimeno');
+  const erintett = new Set();
+  const tranzakciok = new Set();
+  for (const tipus of TIPUSOK) {
+    const tar = tx.objectStore(tipus);
+    for (const id of await tar.getAllKeys()) {
+      const kulcs = `${tipus}:${id}`;
+      if (kapott.has(kulcs) || (await kimeno.getKey(kulcs))) continue;
+      await tar.delete(id);
+      erintett.add(tipus);
+      if (tipus === 'tranzakcio') tranzakciok.add(id);
+    }
+  }
+  if (tranzakciok.size) {
+    const fotosor = tx.objectStore('fotosor');
+    for (const foto of await fotosor.getAll()) {
+      if (!tranzakciok.has(foto.tranzakcio_id)) continue;
+      await fotosor.delete(foto.id);
+      erintett.add('fotosor');
+    }
+  }
+  await tx.done;
+  if (erintett.size) ertesites(erintett, 'szerver');
+  return erintett;
+}
+
+/** A teljes újraszinkron lezárása – csak ha közben nem kért újat valami (pl. egy újabb eldobás). */
+export async function ujraepitesVege(jelzo) {
+  const db = await adatbazis();
+  const tx = db.transaction('meta', 'readwrite');
+  if ((await tx.store.get('ujraepites')) === jelzo) await tx.store.delete('ujraepites');
+  await tx.done;
 }
 
 /** Kilépéskor: a teljes helyi adatbázis törlése. */

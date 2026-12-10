@@ -2,7 +2,7 @@
 //
 // A bontás- és a fizetési sorok közül az első a „maradék”: összege végösszeg − a többi sor, így az utolsó
 // tételt soha nem kell beírni. A számbillentyűzet mindig az aktív összegmezőbe ír.
-import { useEffect, useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import { html } from '../html.js';
 import { useTipus, useVaroFotok } from '../adat.js';
 import * as helyi from '../db.js';
@@ -66,6 +66,9 @@ function RogzitoUrlap({ meglevo, kezdoTipus, adatok }) {
   const [nyitottCimke, setNyitottCimke] = useState(null);
   const [nyitottTarca, setNyitottTarca] = useState(null);
   const [ujFotok, setUjFotok] = useState([]);
+  const ujFotokRef = useRef([]); // a mentés és a bezárás mindig a legfrissebb listát látja
+  const feldolgozasRef = useRef(new Set()); // a még előkészítés alatt álló fotók
+  const [feldolgozas, setFeldolgozas] = useState(0);
   const [mentes, setMentes] = useState(false);
 
   const kiadas = a.tipus === 'kiadas';
@@ -182,28 +185,55 @@ function RogzitoUrlap({ meglevo, kezdoTipus, adatok }) {
     });
   }
 
+  function fotoLista(lista) {
+    ujFotokRef.current = lista;
+    setUjFotok(lista);
+  }
+
   async function fotoValasztas(e) {
     const fajlok = [...e.currentTarget.files];
     e.currentTarget.value = '';
-    for (const fajl of fajlok) {
-      try {
-        const { blob, mime } = await fotoElokeszites(fajl);
-        setUjFotok((l) => [...l, { id: crypto.randomUUID(), blob, mime, url: URL.createObjectURL(blob) }]);
-      } catch {
-        uzenet('A kép nem olvasható be.');
+    const munka = (async () => {
+      for (const fajl of fajlok) {
+        try {
+          const { blob, mime } = await fotoElokeszites(fajl);
+          fotoLista([...ujFotokRef.current, { id: crypto.randomUUID(), blob, mime, url: URL.createObjectURL(blob) }]);
+        } catch {
+          uzenet('A kép nem olvasható be.');
+        }
       }
+    })();
+    feldolgozasRef.current.add(munka);
+    setFeldolgozas(feldolgozasRef.current.size);
+    try {
+      await munka;
+    } finally {
+      feldolgozasRef.current.delete(munka);
+      setFeldolgozas(feldolgozasRef.current.size);
     }
   }
-  useEffect(() => () => ujFotok.forEach((f) => URL.revokeObjectURL(f.url)), []);
+
+  function fotoEltavolitas(f) {
+    URL.revokeObjectURL(f.url);
+    fotoLista(ujFotokRef.current.filter((x) => x.id !== f.id));
+  }
+  useEffect(() => () => ujFotokRef.current.forEach((f) => URL.revokeObjectURL(f.url)), []);
 
   async function mentesKattintas() {
     if (ell.hibak.length || mentes) return;
     setMentes(true);
-    const rekord = tranzakcioRekord(a);
-    await helyi.mentes('tranzakcio', rekord);
-    for (const f of ujFotok) await helyi.fotoHozzaadas({ tranzakcio_id: rekord.id, blob: f.blob, mime: f.mime });
-    uzenet(`${kiadas ? 'Kiadás' : 'Bevétel'} mentve: ${forint(rekord.vegosszeg)}`);
-    location.hash = vissza;
+    try {
+      // A közvetlenül a mentés előtt készült fotó még előkészítés alatt lehet: megvárjuk, különben elveszne.
+      await Promise.all([...feldolgozasRef.current]);
+      const rekord = tranzakcioRekord(a);
+      await helyi.mentes('tranzakcio', rekord);
+      for (const f of ujFotokRef.current) await helyi.fotoHozzaadas({ tranzakcio_id: rekord.id, blob: f.blob, mime: f.mime });
+      uzenet(`${kiadas ? 'Kiadás' : 'Bevétel'} mentve: ${forint(rekord.vegosszeg)}`);
+      location.hash = vissza;
+    } catch (e) {
+      setMentes(false);
+      uzenet('A mentés nem sikerült: ' + e.message);
+    }
   }
 
   async function torlesKattintas() {
@@ -313,7 +343,7 @@ function RogzitoUrlap({ meglevo, kezdoTipus, adatok }) {
       <${Fejlec} cim=${cim}>
         <a href=${vissza} class="gomb">Mégse</a>
         <button type="button" class="gomb fo" disabled=${ell.hibak.length > 0 || mentes}
-          title=${ell.hibak[0] ?? ''} onClick=${mentesKattintas}>Mentés</button>
+          title=${ell.hibak[0] ?? ''} onClick=${mentesKattintas}>${mentes ? 'Mentés…' : 'Mentés'}</button>
       <//>
 
       <div class="rogzites-racs">
@@ -376,7 +406,8 @@ function RogzitoUrlap({ meglevo, kezdoTipus, adatok }) {
                 <small>${f.hiba ? 'hiba: ' + f.hiba : 'feltöltésre vár'}</small></span>`)}
               ${ujFotok.map((f) => html`<span class="foto uj"><img src=${f.url} alt="Új blokkfotó" />
                 <button type="button" class="foto-torles" aria-label="Fotó eltávolítása"
-                  onClick=${() => { URL.revokeObjectURL(f.url); setUjFotok((l) => l.filter((x) => x.id !== f.id)); }}>✕</button></span>`)}
+                  onClick=${() => fotoEltavolitas(f)}>✕</button></span>`)}
+              ${feldolgozas > 0 && html`<span class="halvany">Fotó előkészítése…</span>`}
               <label class="foto-hozzaadas gomb">
                 📷 Fotó
                 <input type="file" accept="image/*" capture="environment" multiple onChange=${fotoValasztas} />

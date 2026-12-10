@@ -35,7 +35,10 @@ if ($korlat_bajt > 0 && $hossz > $korlat_bajt) {
     hiba("A mentés túl nagy a szerver beállításához (post_max_size = $korlat)", 413);
 }
 
-set_time_limit(300);
+// Egyes tárhelyeken a set_time_limit le van tiltva: ott a beállított alapérték marad.
+if (function_exists('set_time_limit')) {
+    @set_time_limit(300);
+}
 try {
     $eredmeny = mentes_visszatoltese($pdo, json_bemenet(MAX_MENTES_BAJT));
 } catch (AdatHiba $e) {

@@ -32,6 +32,7 @@ export function PinZar({ onKilepes }) {
   const [varakozas, setVarakozas] = useState(varakozasMs());
   const [elfelejtett, setElfelejtett] = useState(false);
   const [kilepesHiba, setKilepesHiba] = useState('');
+  const [kenyszeritheto, setKenyszeritheto] = useState(false);
 
   // Visszaszámlálás sok hibás próba után.
   useEffect(() => {
@@ -83,10 +84,15 @@ export function PinZar({ onKilepes }) {
     return () => removeEventListener('keydown', billentyu, { capture: true });
   });
 
-  async function kilepes() {
+  async function kilepes(kenyszer = false) {
+    if (kenyszer && !confirm('A még fel nem töltött vagy elutasított változások és fotók elvesznek. Kilépsz?')) return;
     setKilepesHiba('');
-    const uzenet = await onKilepes();
-    if (uzenet) setKilepesHiba(uzenet);
+    const uzenet = await onKilepes({ kenyszer });
+    if (uzenet) {
+      setKilepesHiba(uzenet);
+      // Elfelejtett PIN mellett nincs más kiút: a fel nem töltött adatok árán is ki lehessen lépni.
+      setKenyszeritheto(!kenyszer && uzenet.startsWith('Még '));
+    }
   }
 
   return html`
@@ -118,10 +124,14 @@ export function PinZar({ onKilepes }) {
             tételeket a kilépés előtt feltölti (ehhez internet kell).
           </p>
           <div class="gombsor">
-            <button type="button" class="gomb veszely" onClick=${kilepes}>Kilépés</button>
+            <button type="button" class="gomb veszely" onClick=${() => kilepes()}>Kilépés</button>
             <button type="button" class="gomb" onClick=${() => setElfelejtett(false)}>Mégse</button>
           </div>
           <p class="hiba uzenet" role="alert">${kilepesHiba}</p>
+          ${kenyszeritheto &&
+          html`<button type="button" class="gomb veszely" onClick=${() => kilepes(true)}>
+            Kilépés mindenképp (a fel nem töltött változások elvesznek)
+          </button>`}
         </div>`}
       </div>
     </div>

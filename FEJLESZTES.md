@@ -121,6 +121,42 @@ node --test tests/
 
 Új JS-fájlnál a `public/sw.js` `FAJLOK` listáját is bővíteni kell, különben ez a teszt hibát jelez (és a fájl offline nem töltődne be).
 
+### Szerveroldali tesztek
+
+A `tests/api/` tesztjei egy külön teszt-adatbázison futnak (`penzugy_teszt`), a valódi adataidhoz nem nyúlnak. Minden teszt előtt kiürítik és újra feltöltik. Egyszeri beállítás:
+
+```bash
+mysql -e "CREATE DATABASE penzugy_teszt CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci; GRANT ALL ON penzugy_teszt.* TO 'penzugy'@'localhost';"
+```
+
+Ezután hozd létre az `adat-teszt/config.php` fájlt (nem kerül a GitHubra) ezzel a tartalommal:
+
+```php
+<?php
+$cfg = require __DIR__ . '/../adat/config.php';
+$cfg['db']['nev'] = 'penzugy_teszt';
+$cfg['debug'] = true;
+return $cfg;
+```
+
+Ha ez a fájl nincs meg, a szerveroldali tesztek kimaradnak. Ha megvan, de nem fut a helyi adatbázis, a tesztek hibát jeleznek (indítás: `brew services start mariadb`).
+
+Böngészős próba a teszt-adatbázissal (másik porton, így a 8000-es port helyi adataihoz sem nyúl):
+
+```bash
+PENZUGY_CONFIG="$PWD/adat-teszt/config.php" php -S 127.0.0.1:8001 -t public
+```
+
+A teszt-adatbázis belépési adatait a `tests/api/alaphelyzet.php` hozza létre.
+
+### Adatbázis-frissítés
+
+Az új `sql/` fájlokat a helyi adatbázison ez futtatja le:
+
+```bash
+php bin/migral.php
+```
+
 ## 5. Feltöltés a tárhelyre
 
 ```bash
@@ -145,7 +181,9 @@ Ha a lista jónak tűnik, az első feltöltés a konfigurációval együtt:
 
 Később elég a `./deploy.sh`.
 
-A tárhely adatbázisában phpMyAdminban sorban futtasd le az `sql/` fájlokat (SQL fül, egy fájl teljes tartalma egyben): `001_alap.sql`, majd `002_alapadatok.sql` (alapkategóriák). Később csak az újakat; a `sema_verzio` tábla mutatja, melyik futott már. A fiókot a Macen így készíted el:
+A tárhely adatbázisában phpMyAdminban sorban futtasd le az `sql/` fájlokat (SQL fül, egy fájl teljes tartalma egyben): `001_alap.sql`, `002_alapadatok.sql` (alapkategóriák), majd `003_adatbazis_azonosito.sql`. Később csak az újakat; a `sema_verzio` tábla mutatja, melyik futott már. Ha egy fájl kimarad, a szinkron „A szerver adatbázisa frissítésre vár” hibát ad.
+
+A `deploy.sh` feltöltés előtt lefuttatja a teszteket (és a PHP-fájlok szintaxis-ellenőrzését); hibánál nem tölt fel. A fájlok ideiglenes néven mennek fel, az `sw.js` utoljára. Ha a `deploy.env`-ben megadod az `APP_URL`-t, a végén ellenőrzi, hogy az új verzió elérhető-e. A `deploy.env` értékeit egyszeres idézőjelbe tedd (lásd a mintát). A fiókot a Macen így készíted el:
 
 ```bash
 php bin/felhasznalo.php sajat@email.hu --sql

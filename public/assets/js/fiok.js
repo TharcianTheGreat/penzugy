@@ -3,10 +3,13 @@
 import { api } from './api.js';
 import { helyiOlvas, helyiIr } from './helyi.js';
 
+// Indításkor legfeljebb ennyit vár a szerverre; utána a mentett belépéssel, a helyi adatokkal indul.
+const INDULASI_IDOKORLAT_MS = 6000;
+
 /** @returns {Promise<{allapot: 'belepve'|'kilepve'|'hiba', email?: string, offline?: boolean, uzenet?: string}>} */
 export async function fiokEllenorzes() {
-  const { allapot, adat, offline } = await api('en.php');
-  if (allapot === 200) {
+  const { allapot, adat, offline } = await api('en.php', { idokorlatMs: INDULASI_IDOKORLAT_MS });
+  if (allapot === 200 && typeof adat.email === 'string') {
     helyiIr('email', adat.email);
     return { allapot: 'belepve', email: adat.email };
   }

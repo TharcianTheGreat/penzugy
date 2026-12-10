@@ -38,10 +38,43 @@ function helyi_ido(): DateTimeImmutable
 
 // Mentés ----------------------------------------------------------------------------------
 
-/** A teljes adatállomány egy konzisztens pillanatképből. */
-function mentes_keszitese(PDO $pdo): array
+/**
+ * A visszatöltendő kategóriák sorrendje: minden szülő a gyerekei előtt, ha benne van a mentésben
+ * (a mentés azonosító szerint rendez, így egy alkategória a szülője elé kerülhet).
+ * Ami után nem lehet a szülőjét elhelyezni (hiányzik vagy kör), a végére kerül.
+ */
+function kategoriak_szulo_elott(array $lista): array
 {
-    $pdo->exec('START TRANSACTION WITH CONSISTENT SNAPSHOT');
+    $kesz = [];
+    $eredmeny = [];
+    while ($lista) {
+        $maradek = [];
+        foreach ($lista as $elem) {
+            $szulo = $elem[0]['szulo_id'];
+            if ($szulo === null || isset($kesz[$szulo])) {
+                $eredmeny[] = $elem;
+                $kesz[$elem[0]['id']] = true;
+            } else {
+                $maradek[] = $elem;
+            }
+        }
+        if (count($maradek) === count($lista)) {
+            return [...$eredmeny, ...$maradek];
+        }
+        $lista = $maradek;
+    }
+    return $eredmeny;
+}
+
+/**
+ * A teljes adatállomány egy konzisztens pillanatképből. Ha a hívó már nyitott tranzakciót
+ * ($sajat_tranzakcio = false, pl. a visszatöltés zárolt állapotában), abban olvas.
+ */
+function mentes_keszitese(PDO $pdo, bool $sajat_tranzakcio = true): array
+{
+    if ($sajat_tranzakcio) {
+        $pdo->exec('START TRANSACTION WITH CONSISTENT SNAPSHOT');
+    }
     try {
         $verzio = (int) $pdo->query('SELECT ertek FROM szinkron_szamlalo')->fetchColumn();
         $sema = (int) $pdo->query('SELECT MAX(verzio) FROM sema_verzio')->fetchColumn();
@@ -57,9 +90,13 @@ function mentes_keszitese(PDO $pdo): array
             }
             $adatok[$tipus] = $kimenet;
         }
-        $pdo->exec('COMMIT');
+        if ($sajat_tranzakcio) {
+            $pdo->exec('COMMIT');
+        }
     } catch (Throwable $e) {
-        $pdo->exec('ROLLBACK');
+        if ($sajat_tranzakcio) {
+            $pdo->exec('ROLLBACK');
+        }
         throw $e;
     }
     return [
@@ -135,6 +172,18 @@ function napi_mentes(PDO $pdo): void
             return;
         }
         try {
+            // Visszaugrott a számláló (a tárhely régebbi adatbázist töltött vissza, vagy új adatbázis
+            // lett): a mai fájl a korábbi, teljesebb állapotot őrzi. Nem írjuk felül, hanem
+            // külön néven megtartjuk (ezt az automatikus takarítás sem törli).
+            $allapot = is_file($allapot_fajl) ? json_decode((string) file_get_contents($allapot_fajl), true) : null;
+            if (is_array($allapot) && is_int($allapot['verzio'] ?? null) && $allapot['verzio'] > $jelenlegi
+                && ($allapot['fajl'] ?? '') === $nev && is_file($mappa . '/' . $nev)) {
+                $megorzott = 'penzugy-visszaugras-elott-' . helyi_ido()->format('Y-m-d-His') . mentes_kiterjesztes();
+                if (!rename($mappa . '/' . $nev, $mappa . '/' . $megorzott)) {
+                    throw new RuntimeException('A mai mentés nem nevezhető át');
+                }
+                error_log("[penzugy] a számláló visszaugrott ({$allapot['verzio']} → $jelenlegi), a mai mentés megőrizve: $megorzott");
+            }
             $mentes = mentes_keszitese($pdo);
             mentes_fajlba($mentes, $mappa . '/' . $nev);
             file_put_contents($allapot_fajl, json_encode([
@@ -195,38 +244,59 @@ function mentes_visszatoltese(PDO $pdo, mixed $mentes): array
         throw new AdatHiba('A mentésből hiányoznak az adatok');
     }
 
-    // Biztonsági mentés a mostani állapotról, a visszatöltés előtt.
-    $elotte = 'penzugy-visszatoltes-elott-' . helyi_ido()->format('Y-m-d-His') . mentes_kiterjesztes();
-    mentes_fajlba(mentes_keszitese($pdo), mentes_mappa() . '/' . $elotte);
-    regi_mentesek_torlese('penzugy-visszatoltes-elott-*', ELOTTE_MENTES_MEGTART);
+    // 1. Minden rekord mezőinek ellenőrzése, mielőtt bármihez nyúlnánk.
+    $beolvasott = [];
+    foreach (MENTES_SORREND as $tipus) {
+        $sorok = $adatok[$tipus] ?? [];
+        if (!is_array($sorok) || !array_is_list($sorok)) {
+            throw new AdatHiba("Hibás lista a mentésben: $tipus");
+        }
+        $lista = [];
+        $idk = [];
+        foreach ($sorok as $i => $adat) {
+            try {
+                [$sor, $gyerekek] = egyseg_beolvasasa($tipus, $adat);
+                if (isset($idk[$sor['id']])) {
+                    throw new AdatHiba('Ismétlődő azonosító');
+                }
+            } catch (AdatHiba $e) {
+                throw new AdatHiba(sprintf('%s, %d. rekord: %s', $tipus, $i + 1, $e->getMessage()));
+            }
+            $idk[$sor['id']] = true;
+            $lista[] = [$sor, $gyerekek, $i];
+        }
+        $beolvasott[$tipus] = $tipus === 'kategoria' ? kategoriak_szulo_elott($lista) : $lista;
+    }
 
     $most = ido_be(gmdate('Y-m-d\TH:i:s\Z'), 'most');
+    // Egyedi név: egy hibás visszatöltés csak a saját biztonsági mentését törölheti, egy korábbiét nem.
+    $elotte = 'penzugy-visszatoltes-elott-' . helyi_ido()->format('Y-m-d-His') . '-' . bin2hex(random_bytes(2))
+        . mentes_kiterjesztes();
+    $elotte_fajl = mentes_mappa() . '/' . $elotte;
+
     $pdo->beginTransaction();
     try {
+        // A számláló zárolása: amíg a visszatöltés tart, más nem írhat (minden mentés ezzel kezdődik).
         $verzio = (int) $pdo->query('SELECT ertek FROM szinkron_szamlalo FOR UPDATE')->fetchColumn();
+
+        // 2. Biztonsági mentés a mostani állapotról, már a zár alatt: közben semmi nem csúszhat be,
+        //    ami se ebben, se a visszatöltött adatban nem lenne benne.
+        mentes_fajlba(mentes_keszitese($pdo, false), $elotte_fajl);
+
+        // 3. Beírás. Ami a mentésben nincs, törölt lesz (a tablet a szinkronnal értesül róla).
         $darabszam = [];
         $torolt = 0;
-
-        foreach (MENTES_SORREND as $tipus) {
-            $sorok = $adatok[$tipus] ?? [];
-            if (!is_array($sorok) || !array_is_list($sorok)) {
-                throw new AdatHiba("Hibás lista a mentésben: $tipus");
-            }
-            if ($tipus === 'kategoria') {
-                // Főkategóriák előbb, hogy az alkategóriák szülője már létezzen.
-                $alkategoria = fn ($k) => is_array($k) && ($k['szulo_id'] ?? null) !== null;
-                usort($sorok, fn ($a, $b) => (int) $alkategoria($a) <=> (int) $alkategoria($b));
-            }
+        foreach ($beolvasott as $tipus => $lista) {
             $megtartott = [];
-            foreach ($sorok as $i => $adat) {
-                try {
-                    [$sor, $gyerekek] = egyseg_beolvasasa($tipus, $adat);
-                    if (isset($megtartott[$sor['id']])) {
-                        throw new AdatHiba('Ismétlődő azonosító');
+            foreach ($lista as [$sor, $gyerekek, $i]) {
+                // A törölt rekordoknál elég a mezők ellenőrzése: a régi, azóta átrendezett adatok
+                // (pl. egy törölt alkategória áthelyezett szülővel) ne tegyék visszatölthetetlenné a mentést.
+                if (!$sor['torolve']) {
+                    try {
+                        szabalyok_ellenorzese($pdo, $tipus, $sor, $gyerekek, true);
+                    } catch (AdatHiba $e) {
+                        throw new AdatHiba(sprintf('%s, %d. rekord: %s', $tipus, $i + 1, $e->getMessage()));
                     }
-                    szabalyok_ellenorzese($pdo, $tipus, $sor, $gyerekek);
-                } catch (AdatHiba $e) {
-                    throw new AdatHiba(sprintf('%s, %d. rekord: %s', $tipus, $i + 1, $e->getMessage()));
                 }
                 // A visszatöltés a legfrissebb módosítás: egy régebbi tabletes szerkesztés ne írja felül.
                 $sor['modositva'] = $most;
@@ -236,13 +306,15 @@ function mentes_visszatoltese(PDO $pdo, mixed $mentes): array
             }
             $darabszam[$tipus] = count($megtartott);
 
-            // Ami nincs a mentésben, törölt lesz (a tablet a szinkronnal értesül róla).
             $st = $pdo->query("SELECT id FROM `$tipus` WHERE torolve = 0");
             $torlendo = array_filter($st->fetchAll(PDO::FETCH_COLUMN), fn ($id) => !isset($megtartott[$id]));
             $torles = $pdo->prepare("UPDATE `$tipus` SET torolve = 1, modositva = ?, szerver_verzio = ? WHERE id = ?");
             foreach ($torlendo as $id) {
                 $torles->execute([$most, ++$verzio, $id]);
                 $torolt++;
+            }
+            if ($tipus === 'kategoria') {
+                kategoriak_szerkezete_ellenorzes($pdo);
             }
         }
 
@@ -252,8 +324,11 @@ function mentes_visszatoltese(PDO $pdo, mixed $mentes): array
         if ($pdo->inTransaction()) {
             $pdo->rollBack();
         }
+        // Nem változott semmi, így a biztonsági mentés felesleges; ne szorítson ki egy korábbit.
+        @unlink($elotte_fajl);
         throw $e;
     }
+    regi_mentesek_torlese('penzugy-visszatoltes-elott-*', ELOTTE_MENTES_MEGTART);
 
     return ['darabszam' => $darabszam, 'torolve' => $torolt, 'verzio' => $verzio, 'elotte_mentes' => $elotte];
 }

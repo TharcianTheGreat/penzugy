@@ -3,6 +3,9 @@
  * Blokkfotók.
  *   POST (multipart): id, tranzakcio_id, letrehozva, fajl → a fotó mentése a webgyökéren kívülre.
  *        Ugyanazzal az azonosítóval ismételt feltöltés nem hiba (a kliens újrapróbálhat).
+ *        A tárhely átmeneti gondjainál (pl. betelt lemez) 503 a válasz: a kliens később újrapróbálja.
+ *        409-nél a „kod” mondja meg, miért: torolt_tranzakcio (a fotó eldobható) vagy
+ *        ismeretlen_tranzakcio (a tétel még nincs a szerveren).
  *   GET ?id=<uuid> → a fotó, csak belépve.
  */
 declare(strict_types=1);
@@ -84,8 +87,13 @@ if (!is_array($fajl) || !isset($fajl['error']) || is_array($fajl['error'])) {
 if ($fajl['error'] === UPLOAD_ERR_INI_SIZE || $fajl['error'] === UPLOAD_ERR_FORM_SIZE || $fajl['size'] > MAX_MERET) {
     hiba('A fotó túl nagy (legfeljebb 5 MB, illetve amennyit a tárhely enged)', 413);
 }
+if ($fajl['error'] === UPLOAD_ERR_NO_FILE) {
+    hiba('Hiányzó fájl', 400);
+}
 if ($fajl['error'] !== UPLOAD_ERR_OK || !is_uploaded_file($fajl['tmp_name'])) {
-    hiba('A feltöltés nem sikerült', 400);
+    // Félbeszakadt feltöltés, hiányzó vagy betelt ideiglenes mappa: a tárhely gondja, nem a fotóé.
+    error_log('[penzugy] fotófeltöltés: PHP hibakód ' . $fajl['error']);
+    hiba('A feltöltés most nem sikerült, később újrapróbálja', 503);
 }
 $mime = (new finfo(FILEINFO_MIME_TYPE))->file($fajl['tmp_name']);
 if (!isset(TIPUSOK[$mime])) {
@@ -94,16 +102,21 @@ if (!isset(TIPUSOK[$mime])) {
 
 $tranzakcio = rekord($pdo, 'tranzakcio', $tranzakcio_id, 'id, torolve');
 if (!$tranzakcio) {
-    hiba('Ismeretlen tranzakció (még nincs a szerveren)', 409);
+    json_valasz(['hiba' => 'Ismeretlen tranzakció (még nincs a szerveren)', 'kod' => 'ismeretlen_tranzakcio'], 409);
 }
 if ($tranzakcio['torolve']) {
-    hiba('A tranzakciót törölték', 409);
+    json_valasz(['hiba' => 'A tranzakciót törölték', 'kod' => 'torolt_tranzakcio'], 409);
 }
 
+// Előbb ideiglenes néven: egy párhuzamos, ugyanilyen feltöltés így nem írhatja felül (és nem
+// törölheti) a már elmentett fájlt. A végleges nevet csak a sikeres adatbázis-írás után kapja.
 $fajlnev = $id . '.' . TIPUSOK[$mime];
 $cel = csatolmany_mappa() . '/' . $fajlnev;
-if (!move_uploaded_file($fajl['tmp_name'], $cel)) {
-    throw new RuntimeException('A fotó nem menthető');
+$atmeneti = $cel . '.' . bin2hex(random_bytes(6)) . '.tmp';
+if (!move_uploaded_file($fajl['tmp_name'], $atmeneti)) {
+    @unlink($atmeneti);
+    error_log('[penzugy] fotófeltöltés: a fájl nem helyezhető át');
+    hiba('A fotó most nem menthető, később újrapróbálja', 503);
 }
 
 $pdo->beginTransaction();
@@ -114,11 +127,19 @@ try {
     $pdo->prepare(
         'INSERT INTO csatolmany (id, tranzakcio_id, fajlnev, mime, meret, letrehozva, modositva, szerver_verzio, torolve)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0)'
-    )->execute([$id, $tranzakcio_id, $fajlnev, $mime, (int) filesize($cel), $letrehozva, $most, $verzio]);
+    )->execute([$id, $tranzakcio_id, $fajlnev, $mime, (int) filesize($atmeneti), $letrehozva, $most, $verzio]);
+    if (!rename($atmeneti, $cel)) {
+        throw new RuntimeException('A fotó nem nevezhető át');
+    }
     $pdo->commit();
 } catch (Throwable $e) {
     $pdo->rollBack();
-    @unlink($cel);
+    @unlink($atmeneti);
+    // Közben egy másik kérés már elmentette ugyanezt a fotót: az nem hiba.
+    $meglevo = csatolmany_sor($pdo, $id);
+    if ($meglevo) {
+        json_valasz(['ok' => true, 'csatolmany' => sor_kimenet('csatolmany', $meglevo)]);
+    }
     throw $e;
 }
 

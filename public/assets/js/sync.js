@@ -3,6 +3,7 @@
 // (rövid késleltetéssel) és percenként, amíg az app látszik.
 import { api, KILEPTETVE_ESEMENY } from './api.js';
 import * as helyi from './db.js';
+import { ervenyesValasz, kuldesiSorrend } from './logic/kimeno.js';
 
 const KOTEG = 200; // ennyi változás megy fel egy kérésben (a szerver legfeljebb 500-at fogad)
 const KESLELTETES_MS = 1500;
@@ -17,6 +18,7 @@ const allapot = {
   hibas: 0,
   hibak: [],
   verzio: 0,
+  ujraepites: false, // teljes újraszinkron vár (eldobás vagy szerverváltás után)
   oraelteresMp: null, // a tablet órája ennyivel jár a szerverhez képest (negatív: késik)
 };
 const figyelok = new Set();
@@ -39,12 +41,21 @@ export function szinkronFigyeles(f) {
 
 async function szamlalokFrissitese() {
   const { fuggo, fotok, hibas, hibak } = await helyi.kimenoSzam();
-  frissit({ fuggo, fotok, hibas, hibak, verzio: (await helyi.metaOlvas('verzio')) ?? 0 });
+  frissit({
+    fuggo, fotok, hibas, hibak,
+    verzio: (await helyi.metaOlvas('verzio')) ?? 0,
+    ujraepites: Boolean(await helyi.metaOlvas('ujraepites')),
+  });
 }
+
+// Ezeknél a válaszoknál a fotó a sorban marad, és a következő szinkron újra próbálkozik
+// (pl. tárhely-oldali tiltás, túlterhelés, hiányzó végpont egy félbeszakadt feltöltés után).
+const ATMENETI_FOTO_KODOK = new Set([403, 404, 408, 425, 429]);
 
 /**
  * A fotósor feltöltése. Csak az a fotó megy, amelynek tranzakciója már nincs a kimenő sorban
- * (vagyis a szerver elfogadta). Végleges hiba (pl. túl nagy) esetén megjelöli; hálózati hibánál megáll.
+ * (vagyis a szerver elfogadta). Végleges hiba (pl. nem kép) esetén megjelöli; átmeneti hibánál
+ * (hálózat, szerverhiba, érvénytelen válasz) megáll, és a fotó a sorban marad.
  */
 async function fotokFeltoltese() {
   const kimeno = new Set((await helyi.kimenoLista()).map((k) => k.kulcs));
@@ -67,15 +78,23 @@ async function fotokFeltoltese() {
     } catch {
       throw new Error('A szerver nem érhető el.');
     }
-    const adat = await valasz.json().catch(() => ({}));
+    const adat = await valasz.json().catch(() => null);
     if (valasz.status === 401) {
       dispatchEvent(new CustomEvent(KILEPTETVE_ESEMENY));
       throw new Error('A belépés lejárt.');
     }
     if (valasz.ok) {
+      // Pl. egy wifi-bejelentkező oldal is 200-zal válaszolhat: csak a valódi válasz számít sikernek.
+      if (adat?.csatolmany?.id !== foto.id) throw new Error('Érvénytelen válasz a szervertől.');
       await helyi.fotoFeltoltve(foto.id, adat.csatolmany);
-    } else if (valasz.status >= 500) {
-      throw new Error(adat.hiba ?? `Szerverhiba (${valasz.status})`);
+    } else if (valasz.status === 409 && adat?.kod === 'torolt_tranzakcio') {
+      await helyi.fotosorTorles(foto.id); // a tételt azóta törölték: a fotója sem kell
+    } else if (valasz.status === 409 && adat?.kod === 'ismeretlen_tranzakcio') {
+      // A tétel még nincs a szerveren (pl. egy visszaállítás után újra feltöltődik): később újra.
+      const tetel = await helyi.egy('tranzakcio', foto.tranzakcio_id);
+      if (!tetel || tetel.torolve) await helyi.fotoHiba(foto.id, 'A fotóhoz tartozó tétel nem található.');
+    } else if (valasz.status >= 500 || ATMENETI_FOTO_KODOK.has(valasz.status) || !adat) {
+      throw new Error(adat?.hiba ?? `Szerverhiba (${valasz.status})`);
     } else {
       await helyi.fotoHiba(foto.id, adat.hiba ?? `Elutasítva (${valasz.status})`);
     }
@@ -110,47 +129,70 @@ export function szinkron() {
 async function egyKor() {
   frissit({ fut: true });
   try {
-    let verzio = (await helyi.metaOlvas('verzio')) ?? 0;
-    if (await helyi.metaOlvas('ujraepites')) {
-      await helyi.masolatTorlese();
-      verzio = 0;
-    }
+    // Teljes újraszinkron vár (eldobás után, vagy egy félbeszakadt korábbi miatt): elölről, de a helyi
+    // adat törlése nélkül. A végén csak az törlődik, ami a szerveren nincs meg (kapott: amit láttunk).
+    let jelzo = await helyi.metaOlvas('ujraepites');
+    let kapott = jelzo ? new Set() : null;
+    let verzio = jelzo ? 0 : ((await helyi.metaOlvas('verzio')) ?? 0);
+    let ismert = (await helyi.metaOlvas('adatbazis')) ?? '';
 
-    for (let kor = 0; kor < 1000; kor++) {
-      const kuldendo = (await helyi.kimenoLista()).filter((k) => !k.hiba).slice(0, KOTEG);
+    let kesz = false;
+    for (let kor = 0; kor < 1000 && !kesz; kor++) {
+      const kuldendo = kuldesiSorrend((await helyi.kimenoLista()).filter((k) => !k.hiba)).slice(0, KOTEG);
       const { allapot: kod, adat, offline } = kuldendo.length
         ? await api('szinkron.php', {
             metodus: 'POST',
-            adat: { ota_verzio: verzio, valtozasok: kuldendo.map((k) => ({ tipus: k.tipus, adat: k.adat })) },
+            adat: {
+              ota_verzio: verzio,
+              adatbazis: ismert,
+              valtozasok: kuldendo.map((k) => ({ tipus: k.tipus, adat: k.adat })),
+            },
           })
-        : await api('szinkron.php?ota_verzio=' + verzio);
+        : await api(`szinkron.php?ota_verzio=${verzio}&adatbazis=${encodeURIComponent(ismert)}`);
 
-      if (offline) throw new Error('A szerver nem érhető el.');
+      if (offline) throw new Error(adat.hiba ?? 'A szerver nem érhető el.');
       if (kod === 401) throw new Error('A belépés lejárt.');
       if (kod !== 200) throw new Error(adat.hiba ?? `Szerverhiba (${kod})`);
+      if (!ervenyesValasz(adat, kuldendo.length)) throw new Error('Érvénytelen válasz a szervertől.');
 
       if (adat.szerver_ido) {
         frissit({ oraelteresMp: Math.round((Date.now() - Date.parse(adat.szerver_ido)) / 1000) });
       }
-      if (kuldendo.length) await helyi.eredmenyekAlkalmazasa(kuldendo, adat.eredmenyek ?? []);
 
       if (adat.ujraepites) {
-        // A szerver adatbázisa régebbi a helyi másolatnál (pl. mentésből visszaállították).
-        await helyi.metaIr('ujraepites', true);
-        await helyi.masolatTorlese();
+        // A szerver adatbázisa régebbi a helyi másolatnál (pl. a tárhely visszaállította), vagy egy másik
+        // adatbázis lett. A feltöltött változásokat nem dolgozta fel. Minden helyi rekord visszamegy
+        // (a szerveren lévő újabb változat így is megmarad), és elölről letöltünk mindent.
+        ismert = typeof adat.adatbazis === 'string' ? adat.adatbazis : '';
+        jelzo = await helyi.teljesUjraszinkron(ismert);
+        kapott = new Set();
         verzio = 0;
+        await szamlalokFrissitese();
         continue;
       }
+      if (!ismert && typeof adat.adatbazis === 'string' && adat.adatbazis) {
+        ismert = adat.adatbazis; // első szinkron: ezt az adatbázist ismerjük meg
+        await helyi.metaIr('adatbazis', ismert);
+      }
+      if (kapott) kapottGyujtese(kapott, adat, kuldendo);
+
+      if (kuldendo.length) await helyi.eredmenyekAlkalmazasa(kuldendo, adat.eredmenyek);
+      const atmeneti = kuldendo.length > 0 && adat.eredmenyek.some((e) => e?.eredmeny === 'kesobb');
 
       await helyi.szerverValtozasokAlkalmazasa(adat.valtozasok);
       verzio = adat.verzio;
       await helyi.metaIr('verzio', verzio);
+      if (atmeneti) throw new Error('A szerver átmenetileg nem tudott menteni; a szinkron később újrapróbálja.');
 
       const maradt = (await helyi.kimenoLista()).filter((k) => !k.hiba).length;
-      if (!adat.tobb && maradt === 0) break;
+      kesz = !adat.tobb && maradt === 0;
     }
+    if (!kesz) throw new Error('A szinkron nem fejeződött be; a következő körben folytatódik.');
 
-    await helyi.metaIr('ujraepites', false);
+    if (jelzo) {
+      await helyi.szellemekTorlese(kapott);
+      await helyi.ujraepitesVege(jelzo);
+    }
     await fotokFeltoltese();
     frissit({ utolso: new Date().toISOString(), hiba: null });
   } catch (e) {
@@ -158,6 +200,16 @@ async function egyKor() {
   } finally {
     frissit({ fut: false });
   }
+}
+
+/** Teljes újraszinkronnál: minden, amiről a szerver válaszából kiderül, hogy a szerveren megvan. */
+function kapottGyujtese(kapott, adat, kuldendo) {
+  for (const [tipus, sorok] of Object.entries(adat.valtozasok)) {
+    if (Array.isArray(sorok)) sorok.forEach((s) => kapott.add(`${tipus}:${s?.id}`));
+  }
+  (adat.eredmenyek ?? []).forEach((e, i) => {
+    if (e?.eredmeny === 'elfogadva' || e?.eredmeny === 'regebbi') kapott.add(kuldendo[i].kulcs);
+  });
 }
 
 // Automatikus indítás ---------------------------------------------------------------------
@@ -209,3 +261,11 @@ export async function hibasakEldobasa() {
   await szamlalokFrissitese();
   return szinkron();
 }
+
+/** Az elutasított változások és fotók újraküldése. */
+export async function hibasakUjraprobalasa() {
+  await helyi.hibasakUjraprobalasa();
+  await szamlalokFrissitese();
+  return szinkron();
+}
+

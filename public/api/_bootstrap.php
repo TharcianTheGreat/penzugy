@@ -13,9 +13,16 @@ const TOKEN_NAPOK = 90;
 
 // Konfiguráció és adatbázis ------------------------------------------------
 
-/** A config.php helye: helyi fejlesztés, tárhely a webgyökéren kívül, tárhely a webgyökéren belül. */
+/**
+ * A config.php helye: helyi fejlesztés, tárhely a webgyökéren kívül, tárhely a webgyökéren belül.
+ * A PENZUGY_CONFIG környezeti változó (csak a tesztek állítják) mindent felülír.
+ */
 function config_utvonal(): ?string
 {
+    $kornyezet = getenv('PENZUGY_CONFIG');
+    if (is_string($kornyezet) && $kornyezet !== '') {
+        return is_file($kornyezet) ? (realpath($kornyezet) ?: $kornyezet) : null;
+    }
     $jeloltek = [
         __DIR__ . '/../../adat/config.php',
         __DIR__ . '/../../../penzugy_adat/config.php',

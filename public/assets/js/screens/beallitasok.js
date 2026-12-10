@@ -5,7 +5,7 @@ import { Fejlec } from '../components/elrendezes.js';
 import { MentesKartya, PinKartya } from './biztonsag.js';
 import { programVerzio } from '../sw-kliens.js';
 import { useSzinkron } from '../adat.js';
-import { hibasakEldobasa, szinkron } from '../sync.js';
+import { hibasakEldobasa, hibasakUjraprobalasa, szinkron } from '../sync.js';
 
 const HELYI_GEP = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
 
@@ -17,7 +17,7 @@ function idoSzoveg(iso) {
 
 function SzinkronKartya() {
   const sz = useSzinkron();
-  const [eldobas, setEldobas] = useState(false);
+  const [muvelet, setMuvelet] = useState(false);
   const elteresPerc = sz.oraelteresMp === null ? 0 : Math.round(sz.oraelteresMp / 60);
 
   return html`
@@ -34,6 +34,8 @@ function SzinkronKartya() {
         <${Sor} cim="Feltöltésre váró fotó" ertek=${String(sz.fotok ?? 0)} allapot=${sz.fotok ? 'figy' : 'ok'} />
         <${Sor} cim="Elutasított változás" ertek=${String(sz.hibas)} allapot=${sz.hibas ? 'hiba' : 'ok'} />
         <${Sor} cim="Szerververzió" ertek=${String(sz.verzio)} />
+        ${sz.ujraepites &&
+        html`<${Sor} cim="Teljes újraszinkron" ertek="a következő sikeres szinkronnál" allapot="figy" />`}
         ${sz.hiba && html`<${Sor} cim="Legutóbbi hiba" ertek=${sz.hiba} allapot="hiba" />`}
       </ul>
       ${Math.abs(elteresPerc) >= 2 &&
@@ -43,22 +45,49 @@ function SzinkronKartya() {
       </p>`}
       ${sz.hibas > 0 &&
       html`
+        <p class="kis-szoveg">
+          A szerver ezeket nem fogadta el. Megnyitva javíthatod őket (mentéskor újra felmennek),
+          vagy újrapróbálhatod a küldést, ha közben a hiba oka megszűnt.
+        </p>
         <ul class="hibalista">
-          ${sz.hibak.map((h) => html`<li>${h.tipus}: ${h.hiba}</li>`)}
+          ${sz.hibak.map(
+            (h) => html`<li>
+              ${h.cim ? html`<a href=${h.cim}>${h.szoveg}</a>` : h.szoveg}
+              <span class="halvany"> – ${h.hiba}</span>
+            </li>`
+          )}
         </ul>
         <div class="gombsor">
           <button
             type="button"
-            class="gomb"
-            disabled=${eldobas}
+            class="gomb fo"
+            disabled=${muvelet || sz.fut}
             onClick=${async () => {
-              if (!confirm('Az elutasított változások elvesznek, és a szerveren lévő változat kerül vissza. Folytatod?')) return;
-              setEldobas(true);
-              await hibasakEldobasa();
-              setEldobas(false);
+              setMuvelet(true);
+              try {
+                await hibasakUjraprobalasa();
+              } finally {
+                setMuvelet(false);
+              }
             }}
           >
-            Elutasított változások eldobása
+            Újrapróbálás
+          </button>
+          <button
+            type="button"
+            class="gomb"
+            disabled=${muvelet || sz.fut}
+            onClick=${async () => {
+              if (!confirm('Az elutasított változások és fotók végleg elvesznek, és a szerveren lévő változat kerül vissza. Folytatod?')) return;
+              setMuvelet(true);
+              try {
+                await hibasakEldobasa();
+              } finally {
+                setMuvelet(false);
+              }
+            }}
+          >
+            Eldobás
           </button>
         </div>
       `}
@@ -149,7 +178,7 @@ export function BeallitasokKepernyo({ email, offline, onKilepes }) {
   async function kilepesKattintas() {
     setUzenet('');
     setKilepes(true);
-    const hiba = await onKilepes();
+    const hiba = await onKilepes({});
     setKilepes(false);
     if (hiba) setUzenet(hiba);
   }

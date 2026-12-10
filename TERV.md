@@ -91,12 +91,28 @@ Módosításkor a szerver az egység gyereksorait törli, és a beküldött list
 6. Ütközésnél (ugyanazt a rekordot két helyen módosították) a kliens által beállított `modositva` időbélyeg dönt: a későbbi módosítás nyer. A `modositva` csak erre való, a letöltés sorrendjét nem befolyásolja.
 7. A blokkfotók külön fotósorban várnak (Blobként az IndexedDB-ben), és csak akkor töltődnek fel, ha a hozzájuk tartozó tranzakciót a szerver már elfogadta.
 8. Első indításkor az app meghívja a `navigator.storage.persist()` függvényt, hogy a Chrome helyhiány esetén se törölje a helyi adattárat a még fel nem töltött tételekkel együtt.
-9. A szerver minden beküldött változásra egyenként válaszol: `elfogadva`, `regebbi` (a szerveren újabb vagy ugyanaz van; ilyenkor a válasz a szerver aktuális változatát is tartalmazza, és az kerül a tabletre) vagy `hibas` (érvénytelen adat, az okkal). Az elutasított változás a kimenő sorban marad megjelölve, nem küldődik újra, és a Beállításokban eldobható; eldobáskor a tablet a szerverről újraépíti a másolatát.
+9. A szerver minden beküldött változásra egyenként válaszol:
+   - `elfogadva`;
+   - `regebbi`: a szerveren újabb vagy ugyanaz a változat van. Ilyenkor a válasz a szerver aktuális változatát is tartalmazza, és az kerül a tabletre;
+   - `hibas`: érvénytelen adat, az okkal együtt;
+   - `kesobb`: átmeneti szerverhiba, például zárolási időtúllépés. A változás a kimenő sorban marad, és a következő szinkron újraküldi.
+
+   Az elutasított (`hibas`) változás megjelölve a kimenő sorban marad, és nem küldődik újra magától. A Beállításokban látszik, melyik tételről van szó (koppintásra megnyílik), és újrapróbálható vagy eldobható. Eldobás után teljes újraszinkron jön (lásd a 11. pontot).
 10. A letöltött változás nem írja felül azt a rekordot, amelynek helyi változata még a kimenő sorban vár.
-11. Ha a tablet verziója nagyobb a szerverénél (pl. mentésből visszaállított adatbázis), a szerver `ujraepites` jelzést ad, és a tablet 0-tól újratölti a másolatát (a kimenő sor megmarad).
+11. Minden adatbázisnak saját, véletlen azonosítója van (`szinkron_szamlalo.azonosito`), és a tablet minden kérésben elküldi, amelyiket ismeri. Visszaugrott a szerver, ha a tablet verziója nagyobb a számlálónál, vagy ha a számláló az adatmappában feljegyzett csúcsérték (`szinkron-csucs.json`) alá esett: ez utóbbi akkor történik, ha a tárhely egy régebbi adatbázis-mentést töltött vissza. Ilyenkor az adatbázis új azonosítót kap.
+    - Ha a tablet más azonosítót ismer, vagy a szerver régebbi a tabletnél, a szerver nem dolgozza fel a feltöltött változásokat (`kesobb` választ adnak), és `ujraepites` jelzést küld.
+    - A tablet ekkor nem törli a helyi másolatot. Minden helyi rekordot visszatesz a kimenő sorba az eredeti módosítási idejével: ahol a szerveren újabb változat van, az marad meg, ami pedig a szerverről elveszett, visszakerül. Ezután 0-tól mindent letölt.
+    - A teljes letöltés végén csak az a helyi rekord törlődik, ami a szerveren nincs meg, és nem is vár feltöltésre.
+    - Ugyanez a teljes újraszinkron (visszaküldés nélkül) fut le az elutasított változások eldobása után is.
+    - A jelző egyedi érték, így egy közben futó szinkronkör nem törölheti.
+    - A napi mentés visszaugrás után nem írja felül a mai, teljesebb fájlt: azt `penzugy-visszaugras-elott-…` néven megtartja.
+    - A Beállításokból indított visszatöltés nem cserél azonosítót. Minden visszatöltött rekord új verziót és a visszatöltés idejét kapja módosítási időként, így a tabletek a rendes szinkronnal is megkapják.
 12. A letöltés lapozva történik (táblánként legfeljebb 500 rekord egy válaszban, `tobb: true` jelzéssel), egy konzisztens adatbázis-pillanatképből.
-13. Kilépéskor előbb lefut a szinkron; ha marad fel nem töltött vagy elutasított változás, a kilépés nem történik meg. Sikeres kilépés után a helyi adatbázis törlődik.
+13. Kilépéskor előbb lefut a szinkron; ha marad fel nem töltött vagy elutasított változás, a kilépés nem történik meg. Kivétel az elfelejtett PIN: a PIN-zár képernyőjén ilyenkor „Kilépés mindenképp” is választható, megerősítés után (a fel nem töltött változások elvesznek). Sikeres kilépés után a helyi adatbázis törlődik.
 14. A szinkron indul belépéskor, helyi mentés után 1,5 másodperccel, a hálózat visszatérésekor, az app előtérbe kerülésekor és percenként, amíg az app látszik.
+15. A kimenő sor típus szerinti sorrendben megy fel: tárca, tárcacsoport, kategória (a főkategória előbb), címke, bolt, tranzakció, átvezetés. Így a hivatkozott rekord előbb ér fel. Ha egy kérésen belül mégis előbb jön a hivatkozó, a szerver a kérés végén újrapróbálja.
+16. A kategóriák kétszintűek: aminek alkategóriája van, az nem tehető más alá. Egy kategória típusa (kiadás/bevétel) létrehozás után nem változik. A törlést nem akasztja meg a szerkezet.
+17. A tablet csak a szerver valódi válaszát fogadja el: a nem JSON 200-as választ (pl. egy wifi-bejelentkező oldalt) „nem érhető el”-nek veszi, és a szinkronválasz alakját is ellenőrzi.
 
 ## Tabletre szabott felület
 

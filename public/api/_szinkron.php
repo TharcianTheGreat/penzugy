@@ -8,7 +8,12 @@
  */
 declare(strict_types=1);
 
-final class AdatHiba extends RuntimeException
+class AdatHiba extends RuntimeException
+{
+}
+
+/** Hiányzó hivatkozott rekord: ha ugyanabban a kérésben később megérkezik, újra lehet próbálni. */
+final class HivatkozasHiba extends AdatHiba
 {
 }
 
@@ -215,7 +220,7 @@ function kotelezo_rekord(PDO $pdo, string $tabla, ?string $id, string $leiras, s
     }
     $sor = rekord($pdo, $tabla, $id, $oszlopok);
     if ($sor === null) {
-        throw new AdatHiba("Ismeretlen $leiras");
+        throw new HivatkozasHiba("Ismeretlen $leiras");
     }
     return $sor;
 }
@@ -282,21 +287,45 @@ function gyerekek_normalizalasa(string $tipus, array $adat): array
     return [];
 }
 
-/** Hivatkozások és üzleti szabályok ellenőrzése (az adatbázis-tranzakción belül). */
-function szabalyok_ellenorzese(PDO $pdo, string $tipus, array $sor, array $gyerekek): void
+/**
+ * Hivatkozások és üzleti szabályok ellenőrzése (az adatbázis-tranzakción belül).
+ *
+ * Visszatöltéskor ($visszatoltes) a kategóriák szerkezetét nem rekordonként, a félkész állapothoz
+ * mérjük (az félrevezető lenne), hanem a végén egyben: kategoriak_szerkezete_ellenorzes().
+ */
+function szabalyok_ellenorzese(PDO $pdo, string $tipus, array $sor, array $gyerekek, bool $visszatoltes = false): void
 {
     switch ($tipus) {
         case 'kategoria':
+            if (!$visszatoltes) {
+                // A régi tételek bontássorai a kategória típusához igazodnak: utólag nem változhat.
+                $regi = rekord($pdo, 'kategoria', $sor['id'], 'tipus');
+                if ($regi !== null && $regi['tipus'] !== $sor['tipus']) {
+                    throw new AdatHiba('A kategória típusa utólag nem módosítható');
+                }
+            }
             if ($sor['szulo_id'] !== null) {
                 if ($sor['szulo_id'] === $sor['id']) {
                     throw new AdatHiba('A kategória nem lehet saját maga szülője');
                 }
                 $szulo = kotelezo_rekord($pdo, 'kategoria', $sor['szulo_id'], 'szülőkategória', 'szulo_id, tipus');
+                // Egy törlés ne akadjon el a szerkezeten (közben a szülőt máshová tehették);
+                // visszatöltéskor pedig a végén, egyben ellenőrizzük.
+                if ($visszatoltes || $sor['torolve']) {
+                    break;
+                }
                 if ($szulo['szulo_id'] !== null) {
                     throw new AdatHiba('Alkategória alá nem tehető újabb alkategória');
                 }
                 if ($szulo['tipus'] !== $sor['tipus']) {
                     throw new AdatHiba('Az alkategória típusa egyezzen a főkategóriáéval');
+                }
+                // Két szint van: aminek alkategóriái vannak, az nem kerülhet más alá
+                // (pl. egy másik eszközön közben alkategóriát kapott).
+                $st = $pdo->prepare('SELECT nev FROM kategoria WHERE szulo_id = ? AND torolve = 0 LIMIT 1');
+                $st->execute([$sor['id']]);
+                if ($st->fetchColumn() !== false) {
+                    throw new AdatHiba('Ennek a kategóriának vannak alkategóriái, ezért nem tehető más alá');
                 }
             }
             break;
@@ -355,6 +384,22 @@ function szabalyok_ellenorzese(PDO $pdo, string $tipus, array $sor, array $gyere
                 }
             }
             break;
+    }
+}
+
+/**
+ * A kategóriák szerkezete egyben (visszatöltés után): két szint, az alkategória a saját típusú,
+ * nem törölt főkategória alatt. A törölt kategóriák nem számítanak.
+ */
+function kategoriak_szerkezete_ellenorzes(PDO $pdo): void
+{
+    $nev = $pdo->query(
+        'SELECT c.nev FROM kategoria c JOIN kategoria p ON p.id = c.szulo_id
+          WHERE c.torolve = 0 AND (p.szulo_id IS NOT NULL OR p.tipus <> c.tipus OR p.torolve = 1)
+          LIMIT 1'
+    )->fetchColumn();
+    if ($nev !== false) {
+        throw new AdatHiba("kategoria: „{$nev}” rossz helyen van (alkategória alatt, más típus alatt vagy törölt főkategória alatt)");
     }
 }
 
@@ -426,7 +471,8 @@ function egyseg_beolvasasa(string $tipus, mixed $adat): array
 
 /**
  * Egy beérkező változás alkalmazása. Eredmény: elfogadva | regebbi (a szerveren újabb vagy
- * ugyanaz van, nem hiba) | hibas (a változás érvénytelen, újraküldve sem lesz jó).
+ * ugyanaz van, nem hiba) | hibas (a változás érvénytelen, újraküldve sem lesz jó) |
+ * kesobb (átmeneti szerverhiba, pl. zárolási időtúllépés: a kliens később újraküldi).
  */
 function valtozas_alkalmazasa(PDO $pdo, mixed $valtozas): array
 {
@@ -443,6 +489,10 @@ function valtozas_alkalmazasa(PDO $pdo, mixed $valtozas): array
         $eredmeny['id'] = $sor['id'];
     } catch (AdatHiba $e) {
         return $eredmeny + ['eredmeny' => 'hibas', 'hiba' => $e->getMessage()];
+    } catch (Throwable $e) {
+        // Váratlan formájú adat: ez a rekord hibás, de a kérés többi változását nem akasztja meg.
+        error_log('[penzugy] szinkron ellenőrzés: ' . $e);
+        return $eredmeny + ['eredmeny' => 'hibas', 'hiba' => 'Érvénytelen adat'];
     }
 
     $pdo->beginTransaction();
@@ -469,14 +519,155 @@ function valtozas_alkalmazasa(PDO $pdo, mixed $valtozas): array
         return $eredmeny + ['eredmeny' => 'elfogadva', 'verzio' => $verzio];
     } catch (AdatHiba $e) {
         $pdo->rollBack();
-        return $eredmeny + ['eredmeny' => 'hibas', 'hiba' => $e->getMessage()];
+        $hibas = $eredmeny + ['eredmeny' => 'hibas', 'hiba' => $e->getMessage()];
+        return $e instanceof HivatkozasHiba ? $hibas + ['ujraprobalhato' => true] : $hibas;
     } catch (Throwable $e) {
+        // Nem az adat a hibás (pl. zárolási időtúllépés, megszakadt kapcsolat): később újra kell próbálni.
         if ($pdo->inTransaction()) {
             $pdo->rollBack();
         }
         error_log('[penzugy] szinkron mentés: ' . $e);
-        return $eredmeny + ['eredmeny' => 'hibas', 'hiba' => 'Mentési hiba a szerveren'];
+        return $eredmeny + ['eredmeny' => 'kesobb', 'hiba' => 'Átmeneti szerverhiba'];
     }
+}
+
+/**
+ * Egy kérés összes változása, sorban. Ami egy hiányzó rekordra hivatkozott, az a többi után
+ * újra próbálkozik (pl. a tranzakció előbb érkezett, mint az új bolt, amelyre hivatkozik),
+ * amíg ez valamelyiknél eredményt hoz.
+ */
+function valtozasok_alkalmazasa(PDO $pdo, array $valtozasok): array
+{
+    $eredmenyek = array_map(fn ($v) => valtozas_alkalmazasa($pdo, $v), $valtozasok);
+    do {
+        $haladt = false;
+        foreach ($eredmenyek as $i => $e) {
+            if (empty($e['ujraprobalhato'])) {
+                continue;
+            }
+            $eredmenyek[$i] = valtozas_alkalmazasa($pdo, $valtozasok[$i]);
+            if (empty($eredmenyek[$i]['ujraprobalhato'])) {
+                $haladt = true;
+            }
+        }
+    } while ($haladt);
+    return array_map(fn ($e) => array_diff_key($e, ['ujraprobalhato' => true]), $eredmenyek);
+}
+
+// Adatbázis-azonosító és visszaugrás-figyelés -------------------------------------------
+//
+// Minden adatbázis véletlen azonosítót kap (sql/003). Az eszköz a szinkronkérésben elküldi, amit ismer.
+// Ha az eltér, vagy a szerver „visszaugrott” (a tárhely egy régebbi adatbázis-mentést töltött vissza),
+// a válasz teljes újraszinkront kér: az eszköz ilyenkor minden helyi adatát visszaküldi (a régebbi
+// módosítási idejűeket a szerver változata felülírja), így ami a szerverről elveszett, visszakerül.
+
+const CSUCS_FAJL = 'szinkron-csucs.json';
+
+/** A számláló és az adatbázis azonosítója. */
+function szamlalo_allapot(PDO $pdo): array
+{
+    try {
+        $sor = $pdo->query('SELECT ertek, azonosito FROM szinkron_szamlalo')->fetch();
+    } catch (PDOException $e) {
+        if ((int) ($e->errorInfo[1] ?? 0) === 1054) { // ismeretlen oszlop: a 003-as frissítés hiányzik
+            error_log('[penzugy] ' . $e->getMessage());
+            hiba('A szerver adatbázisa frissítésre vár (sql/003_adatbazis_azonosito.sql)', 503);
+        }
+        throw $e;
+    }
+    return [(int) $sor['ertek'], (string) $sor['azonosito']];
+}
+
+/** Új azonosító, ha közben más kérés nem cserélte le. Az érvényes azonosítót adja vissza. */
+function azonosito_csere(PDO $pdo, string $regi, string $ok): string
+{
+    $uj = uuid4();
+    $st = $pdo->prepare('UPDATE szinkron_szamlalo SET azonosito = ? WHERE azonosito = ?');
+    $st->execute([$uj, $regi]);
+    if ($st->rowCount() === 0) {
+        return (string) $pdo->query('SELECT azonosito FROM szinkron_szamlalo')->fetchColumn();
+    }
+    error_log("[penzugy] új adatbázis-azonosító ($ok): $regi → $uj");
+    return $uj;
+}
+
+/**
+ * A számláló legnagyobb látott értéke az adatbázison kívül, az adatmappában. Ha a tárhely csak az
+ * adatbázist állítja vissza egy régebbi állapotra, a számláló ez alá esik: ebből derül ki a visszaugrás.
+ * A $fv a jelenlegi értéket kapja ({azonosito, verzio} vagy null), és az újat adja vissza (null: marad).
+ */
+function csucs_modositas(callable $fv): void
+{
+    $h = @fopen(adat_mappa() . '/' . CSUCS_FAJL, 'c+');
+    if ($h === false) {
+        error_log('[penzugy] a számláló csúcsfájlja nem nyitható meg');
+        return;
+    }
+    try {
+        flock($h, LOCK_EX);
+        $csucs = json_decode((string) stream_get_contents($h), true);
+        if (!is_array($csucs) || !is_string($csucs['azonosito'] ?? null) || !is_int($csucs['verzio'] ?? null)) {
+            $csucs = null;
+        }
+        $uj = $fv($csucs);
+        if ($uj !== null) {
+            ftruncate($h, 0);
+            rewind($h);
+            fwrite($h, json_encode($uj));
+            fflush($h);
+        }
+    } finally {
+        flock($h, LOCK_UN);
+        fclose($h);
+    }
+}
+
+/**
+ * A szinkronkérés elején, a változások alkalmazása előtt. Új azonosító kell, ha
+ *  - az eszköz nagyobb verziót látott, mint a mostani számláló (és ugyanazt az azonosítót ismeri), vagy
+ *  - a számláló a feljegyzett csúcs alá esett.
+ * Teljes újraszinkron kell, ha az eszköz előbbre jár, vagy más azonosítót ismer.
+ *
+ * @return array{0: string, 1: bool} [az érvényes azonosító, kell-e teljes újraszinkron]
+ */
+function visszaugras_figyeles(PDO $pdo, int $ota, string $kliens_azonosito): array
+{
+    [$szamlalo, $azonosito] = szamlalo_allapot($pdo);
+    $elobbre = $ota > $szamlalo;
+    csucs_modositas(function (?array $csucs) use ($pdo, $szamlalo, $elobbre, $kliens_azonosito, &$azonosito) {
+        $ugyanaz = $csucs !== null && $csucs['azonosito'] === $azonosito;
+        $ok = null;
+        if ($ugyanaz && $szamlalo < $csucs['verzio']) {
+            $ok = "a számláló a csúcs alá esett: {$csucs['verzio']} → $szamlalo";
+        } elseif ($elobbre && ($kliens_azonosito === '' || $kliens_azonosito === $azonosito)) {
+            $ok = "egy eszköz előbbre jár: a számláló $szamlalo";
+        }
+        if ($ok !== null) {
+            $azonosito = azonosito_csere($pdo, $azonosito, $ok);
+            return ['azonosito' => $azonosito, 'verzio' => $szamlalo];
+        }
+        return $ugyanaz ? null : ['azonosito' => $azonosito, 'verzio' => $szamlalo];
+    });
+    return [$azonosito, $elobbre || ($kliens_azonosito !== '' && $kliens_azonosito !== $azonosito)];
+}
+
+/** A csúcs frissítése a kérés végén: csak felfelé, és csak ugyanannál az adatbázisnál. */
+function csucs_frissites(string $azonosito, int $verzio): void
+{
+    csucs_modositas(fn (?array $csucs) => $csucs !== null && $csucs['azonosito'] === $azonosito
+        && $verzio > $csucs['verzio'] ? ['azonosito' => $azonosito, 'verzio' => $verzio] : null);
+}
+
+/** Egy feldolgozatlanul visszaadott változás eredménye: az eszköz később újraküldi. */
+function halasztott_eredmeny(mixed $valtozas, string $ok): array
+{
+    $adat = is_array($valtozas) ? ($valtozas['adat'] ?? null) : null;
+    return [
+        'tipus' => is_array($valtozas) ? ($valtozas['tipus'] ?? null) : null,
+        'id' => is_array($adat) && is_string($adat['id'] ?? null) ? $adat['id'] : null,
+        'eredmeny' => 'kesobb',
+        'hiba' => $ok,
+    ];
 }
 
 // Letöltés -----------------------------------------------------------------------------

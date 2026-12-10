@@ -1,0 +1,263 @@
+// Szerveroldali (API-) tesztek egy külön teszt-adatbázison. Futtatás: node --test tests/
+// Ha nincs adat-teszt/config.php, kimaradnak (beállítás: FEJLESZTES.md, „Szerveroldali tesztek”).
+import { after, before, describe, test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync, readdirSync, unlinkSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import {
+  ADAT_MAPPA, Kliens, VAN_TESZT_DB, alaphelyzet, bolt, cimke, ido, kategoria, phpSzkript, sql, szerverInditasa, tarca,
+  tranzakcio, uuid,
+} from './segito.mjs';
+
+const biztonsagiMentesek = () =>
+  readdirSync(path.join(ADAT_MAPPA, 'mentesek')).filter((f) => f.startsWith('penzugy-visszatoltes-elott-'));
+
+describe('API', { skip: VAN_TESZT_DB ? false : 'nincs adat-teszt/config.php' }, () => {
+  let szerver;
+  let fiok;
+
+  before(async () => {
+    fiok = alaphelyzet();
+    szerver = await szerverInditasa();
+  });
+  after(() => szerver?.leallitas());
+
+  /** Friss adatbázis és egy belépett eszköz. */
+  async function ujEszkoz({ alaphelyzetbe = true } = {}) {
+    if (alaphelyzetbe) alaphelyzet();
+    const k = new Kliens(szerver.alap);
+    await k.belepes(fiok);
+    return k;
+  }
+
+  test('alap: belépés, feltöltés, letöltés', async () => {
+    const k = await ujEszkoz();
+    const t = tarca('Bank');
+    const kat = kategoria('Élelem');
+    const tr = tranzakcio({ osszeg: 1500, kategoria_id: kat.id, tarca_id: t.id });
+    const v = await k.szinkron(0, [['tarca', t], ['kategoria', kat], ['tranzakcio', tr]]);
+    assert.equal(v.allapot, 200, v.szoveg);
+    assert.deepEqual(v.adat.eredmenyek.map((e) => e.eredmeny), ['elfogadva', 'elfogadva', 'elfogadva']);
+    const { tar } = await k.mindenLetoltese();
+    assert.equal(tar.tranzakcio.get(tr.id).vegosszeg, 1500);
+  });
+
+  test('A1: a később érkező boltra/címkére hivatkozó tétel is bekerül (újrapróbálás a kérés végén)', async () => {
+    const k = await ujEszkoz();
+    const t = tarca('Bank');
+    const kat = kategoria('Pékáru');
+    await k.szinkron(0, [['tarca', t], ['kategoria', kat]]);
+    // Offline sorrend: a tétel korábban mentődött, a bolt és a címke csak a szerkesztésekor jött létre.
+    const b = bolt('Pék');
+    const c = cimke('reggeli');
+    const tr = tranzakcio({ osszeg: 900, kategoria_id: kat.id, tarca_id: t.id, bolt_id: b.id, cimkek: [c.id] });
+    const v = await k.szinkron(0, [['tranzakcio', tr], ['bolt', b], ['cimke', c]]);
+    assert.equal(v.allapot, 200, v.szoveg);
+    assert.deepEqual(v.adat.eredmenyek.map((e) => e.eredmeny), ['elfogadva', 'elfogadva', 'elfogadva']);
+    assert.ok(v.adat.eredmenyek.every((e) => !('ujraprobalhato' in e)), 'belső jelző nem megy ki');
+
+    // Ami tényleg nem létezik, az hibás marad, de a többit nem akasztja meg.
+    const rossz = tranzakcio({ osszeg: 100, kategoria_id: uuid(), tarca_id: t.id });
+    const v2 = await k.szinkron(0, [['tranzakcio', rossz], ['cimke', cimke('másik')]]);
+    assert.deepEqual(v2.adat.eredmenyek.map((e) => e.eredmeny), ['hibas', 'elfogadva']);
+    assert.equal(v2.adat.eredmenyek[0].hiba, 'Ismeretlen kategória');
+  });
+
+  test('A2: átmeneti szerverhiba (zárolási időtúllépés) → „kesobb”, nem végleges elutasítás', () => {
+    const e = phpSzkript('tests/api/atmeneti.php');
+    assert.equal(e.eredmeny, 'kesobb');
+  });
+  // Egy 1×1 képpontos PNG a fotófeltöltés tesztjeihez.
+  const PNG = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+    'base64'
+  );
+  function fotoUrlap(id, tranzakcioId) {
+    const u = new FormData();
+    u.append('id', id);
+    u.append('tranzakcio_id', tranzakcioId);
+    u.append('letrehozva', new Date().toISOString());
+    u.append('fajl', new Blob([PNG], { type: 'image/png' }), id + '.png');
+    return u;
+  }
+
+  test('A4: fotó törölt vagy még ismeretlen tételhez → 409 a megkülönböztető kóddal', async () => {
+    const k = await ujEszkoz();
+    const t = tarca('Bank');
+    const kat = kategoria('Élelem');
+    const tr = tranzakcio({ osszeg: 500, kategoria_id: kat.id, tarca_id: t.id });
+    await k.szinkron(0, [['tarca', t], ['kategoria', kat], ['tranzakcio', tr]]);
+
+    const ismeretlen = await k.keres('csatolmany.php', { metodus: 'POST', urlap: fotoUrlap(uuid(), uuid()) });
+    assert.equal(ismeretlen.allapot, 409);
+    assert.equal(ismeretlen.adat.kod, 'ismeretlen_tranzakcio');
+
+    await k.szinkron(0, [['tranzakcio', { ...tr, torolve: true, modositva: new Date(Date.now() + 1000).toISOString() }]]);
+    const torolt = await k.keres('csatolmany.php', { metodus: 'POST', urlap: fotoUrlap(uuid(), tr.id) });
+    assert.equal(torolt.allapot, 409);
+    assert.equal(torolt.adat.kod, 'torolt_tranzakcio');
+  });
+
+  test('R1-3: ugyanaz a fotó két párhuzamos feltöltésben: mindkettő siker, a fájl megmarad', async () => {
+    const k = await ujEszkoz();
+    const t = tarca('Bank');
+    const kat = kategoria('Élelem');
+    const tr = tranzakcio({ osszeg: 500, kategoria_id: kat.id, tarca_id: t.id });
+    await k.szinkron(0, [['tarca', t], ['kategoria', kat], ['tranzakcio', tr]]);
+    const fotoId = uuid();
+    const valaszok = await Promise.all(
+      [1, 2, 3].map(() => k.keres('csatolmany.php', { metodus: 'POST', urlap: fotoUrlap(fotoId, tr.id) }))
+    );
+    for (const v of valaszok) {
+      assert.equal(v.allapot, 200, v.szoveg);
+      assert.equal(v.adat.csatolmany.id, fotoId);
+    }
+    const kep = await k.keres('csatolmany.php?id=' + fotoId);
+    assert.equal(kep.allapot, 200, 'a fotó letölthető');
+    assert.equal(sql(`SELECT COUNT(*) AS db FROM csatolmany WHERE id = '${fotoId}'`)[0].db, 1);
+  });
+  test('A5: két szint – alkategóriás főkategória nem tehető más alá, a típus nem változik, a törlés nem akad el', async () => {
+    const k = await ujEszkoz();
+    const a = kategoria('Rezsi');
+    const b = kategoria('Élelem');
+    const c = kategoria('Pékáru', { szulo_id: b.id });
+    const v = await k.szinkron(0, [['kategoria', a], ['kategoria', b], ['kategoria', c]]);
+    assert.deepEqual(v.adat.eredmenyek.map((e) => e.eredmeny), ['elfogadva', 'elfogadva', 'elfogadva']);
+
+    // B-nek élő alkategóriája van (C): A alá téve három szint lenne.
+    const athelyezes = await k.szinkron(0, [['kategoria', { ...b, szulo_id: a.id, modositva: ido(1000) }]]);
+    assert.equal(athelyezes.adat.eredmenyek[0].eredmeny, 'hibas');
+    assert.match(athelyezes.adat.eredmenyek[0].hiba, /alkategóriái/);
+
+    const tipusvaltas = await k.szinkron(0, [['kategoria', { ...a, tipus: 'bevetel', modositva: ido(1000) }]]);
+    assert.equal(tipusvaltas.adat.eredmenyek[0].eredmeny, 'hibas');
+    assert.match(tipusvaltas.adat.eredmenyek[0].hiba, /típusa/);
+
+    // C törlése után B áthelyezhető, és egy másik eszköz későbbi törlése C-re ekkor sem akad el.
+    const torles = await k.szinkron(0, [['kategoria', { ...c, torolve: true, modositva: ido(2000) }]]);
+    assert.equal(torles.adat.eredmenyek[0].eredmeny, 'elfogadva');
+    const mozgatas = await k.szinkron(0, [['kategoria', { ...b, szulo_id: a.id, modositva: ido(3000) }]]);
+    assert.equal(mozgatas.adat.eredmenyek[0].eredmeny, 'elfogadva', mozgatas.szoveg);
+    const keso = await k.szinkron(0, [['kategoria', { ...c, nev: 'Pék', torolve: true, modositva: ido(4000) }]]);
+    assert.equal(keso.adat.eredmenyek[0].eredmeny, 'elfogadva', keso.szoveg);
+  });
+
+  test('A5: visszatöltés üres adatbázisba – a szülő előbb kerül be, a törölt maradványok nem akasztják meg', async () => {
+    const k = await ujEszkoz();
+    // Az azonosítók miatt a mentésben (azonosító szerint rendezve) az alkategóriák a szülőjük elé kerülnek.
+    const fo = kategoria('Élelem', { id: 'ffffffff-0000-4000-8000-000000000001' });
+    const al = kategoria('Pékáru', { id: '00000000-0000-4000-8000-000000000002', szulo_id: fo.id });
+    const regi = kategoria('Régi', { id: '00000000-0000-4000-8000-000000000003' });
+    const regiAl = kategoria('Régi al', { id: '00000000-0000-4000-8000-000000000004', szulo_id: regi.id });
+    await k.szinkron(0, [['kategoria', fo], ['kategoria', al], ['kategoria', regi], ['kategoria', regiAl]]);
+    // „Régi al” törlése után „Régi” alkategória lett: a mentésben egy törölt, háromszintű maradvány van.
+    await k.szinkron(0, [['kategoria', { ...regiAl, torolve: true, modositva: ido(1000) }]]);
+    const mozgatas = await k.szinkron(0, [['kategoria', { ...regi, szulo_id: fo.id, modositva: ido(2000) }]]);
+    assert.equal(mozgatas.adat.eredmenyek[0].eredmeny, 'elfogadva', mozgatas.szoveg);
+
+    const mentes = await k.keres('mentes.php');
+    assert.equal(mentes.allapot, 200);
+    const sajat = new Set([fo.id, al.id, regi.id, regiAl.id]);
+    assert.deepEqual(
+      mentes.adat.adatok.kategoria.filter((x) => sajat.has(x.id)).map((x) => x.nev),
+      ['Pékáru', 'Régi', 'Régi al', 'Élelem'],
+      'a mentésben a szülő a gyerekei után van'
+    );
+
+    const uj = await ujEszkoz(); // üres adatbázis, mint egy új tárhelyen
+    const v = await uj.keres('mentes.php', { metodus: 'POST', adat: mentes.adat });
+    assert.equal(v.allapot, 200, v.szoveg);
+    const { tar } = await uj.mindenLetoltese();
+    assert.equal(tar.kategoria.get(al.id).szulo_id, fo.id);
+    assert.equal(tar.kategoria.get(regi.id).szulo_id, fo.id);
+    assert.equal(tar.kategoria.get(regiAl.id).torolve, true);
+  });
+
+  test('A5: hibás mentés visszatöltése – semmi nem változik, és nem marad felesleges biztonsági mentés', async () => {
+    const k = await ujEszkoz();
+    const fo = kategoria('Élelem');
+    const al = kategoria('Pékáru', { szulo_id: fo.id });
+    await k.szinkron(0, [['kategoria', fo], ['kategoria', al]]);
+    const mentes = (await k.keres('mentes.php')).adat;
+    // Kézzel elrontott mentés: egy élő kategória egy alkategória alatt (három szint).
+    mentes.adatok.kategoria.push(kategoria('Harmadik szint', { szulo_id: al.id }));
+    const elotte = sql('SELECT ertek FROM szinkron_szamlalo')[0].ertek;
+
+    const v = await k.keres('mentes.php', { metodus: 'POST', adat: mentes });
+    assert.equal(v.allapot, 422, v.szoveg);
+    assert.match(v.adat.hiba, /Harmadik szint/);
+    assert.equal(sql('SELECT ertek FROM szinkron_szamlalo')[0].ertek, elotte, 'a számláló nem változott');
+    assert.deepEqual(biztonsagiMentesek(), []);
+
+    mentes.adatok.kategoria.pop();
+    const jo = await k.keres('mentes.php', { metodus: 'POST', adat: mentes });
+    assert.equal(jo.allapot, 200, jo.szoveg);
+    assert.deepEqual(biztonsagiMentesek(), [jo.adat.elotte_mentes]);
+  });
+  test('A6: a tárhely régebbi adatbázist tölt vissza → új azonosító, teljes újraszinkron', async () => {
+    const k = await ujEszkoz();
+    const t = tarca('Bank');
+    const v1 = await k.szinkron(0, [['tarca', t]]);
+    const id1 = v1.adat.adatbazis;
+    assert.match(id1, /^[0-9a-f]{8}-[0-9a-f]{4}-/);
+    assert.equal(v1.adat.ujraepites, false, 'első szinkron (azonosító nélkül): rendes válasz');
+    const v2 = await k.szinkron(v1.adat.verzio, null, { adatbazis: id1 });
+    assert.equal(v2.adat.ujraepites, false);
+    assert.equal(v2.adat.adatbazis, id1);
+
+    // A tárhely egy régebbi adatbázist tölt vissza: a számláló a mappában feljegyzett csúcs alá esik,
+    // és a tárca elveszett. Még az az eszköz is észreveszi, amelyik a visszaugrás pontja előtt jár.
+    sql('UPDATE szinkron_szamlalo SET ertek = 1');
+    sql(`DELETE FROM tarca WHERE id = '${t.id}'`);
+    const v3 = await k.szinkron(0, null, { adatbazis: id1 });
+    assert.equal(v3.adat.ujraepites, true);
+    const id2 = v3.adat.adatbazis;
+    assert.notEqual(id2, id1);
+
+    // Az eszköz az új azonosítóval visszaküldi, ami nála van: a tárca visszakerül.
+    const v4 = await k.szinkron(0, [['tarca', t]], { adatbazis: id2 });
+    assert.equal(v4.adat.ujraepites, false);
+    assert.equal(v4.adat.adatbazis, id2);
+    assert.equal(v4.adat.eredmenyek[0].eredmeny, 'elfogadva');
+  });
+
+  test('A6: az eszköz előbbre jár a szervernél → a feltöltése feldolgozatlan marad', async () => {
+    const k = await ujEszkoz();
+    const v1 = await k.szinkron(0, [['tarca', tarca('Bank')], ['tarca', tarca('Kp')]]);
+    const id1 = v1.adat.adatbazis;
+    // A tárhely az adatmappát is visszaállította (a csúcsfájllal együtt): csak az eszköz tudja, hogy előbbre járt.
+    unlinkSync(path.join(ADAT_MAPPA, 'szinkron-csucs.json'));
+    sql('UPDATE szinkron_szamlalo SET ertek = 1');
+    const uj = tarca('Új');
+    const v2 = await k.szinkron(v1.adat.verzio, [['tarca', uj]], { adatbazis: id1 });
+    assert.equal(v2.allapot, 200, v2.szoveg);
+    assert.equal(v2.adat.ujraepites, true);
+    assert.notEqual(v2.adat.adatbazis, id1);
+    assert.deepEqual(v2.adat.eredmenyek.map((e) => [e.eredmeny, e.id]), [['kesobb', uj.id]]);
+    assert.equal(sql(`SELECT COUNT(*) AS db FROM tarca WHERE id = '${uj.id}'`)[0].db, 0, 'nem került be');
+
+    // Egy másik eszköz a régi azonosítóval: neki is teljes újraszinkron jár, de újabb azonosító nem kell.
+    const masik = await k.szinkron(0, null, { adatbazis: id1 });
+    assert.equal(masik.adat.ujraepites, true);
+    assert.equal(masik.adat.adatbazis, v2.adat.adatbazis);
+    // Az új azonosítóval rendes a válasz.
+    const rendes = await k.szinkron(0, null, { adatbazis: v2.adat.adatbazis });
+    assert.equal(rendes.adat.ujraepites, false);
+  });
+
+  test('R1-14: visszaugrás után a napi mentés nem írja felül a mai, teljesebb mentést', async () => {
+    const k = await ujEszkoz();
+    await k.szinkron(0, [['tarca', tarca('Bank')]]); // ez elkészíti a mai mentést
+    const mappa = path.join(ADAT_MAPPA, 'mentesek');
+    const mai = readdirSync(mappa).filter((f) => /^penzugy-\d{4}-\d{2}-\d{2}\.json/.test(f));
+    assert.equal(mai.length, 1);
+    // A 10 perces szünet kikapcsolása, majd visszaugrás.
+    const allapotFajl = path.join(mappa, 'utolso.json');
+    writeFileSync(allapotFajl, JSON.stringify({ ...JSON.parse(readFileSync(allapotFajl, 'utf8')), ido: 0 }));
+    sql('UPDATE szinkron_szamlalo SET ertek = 1');
+    await k.szinkron(0);
+    const fajlok = readdirSync(mappa);
+    assert.equal(fajlok.filter((f) => f.startsWith('penzugy-visszaugras-elott-')).length, 1, fajlok.join(', '));
+    assert.ok(fajlok.includes(mai[0]), 'a mai fájl az új állapottal újra elkészült');
+  });
+});
