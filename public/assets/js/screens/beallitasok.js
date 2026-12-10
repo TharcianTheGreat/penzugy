@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'preact/hooks';
 import { html } from '../html.js';
 import { api } from '../api.js';
-import { Fejlec, Keszul } from '../components/elrendezes.js';
+import { Fejlec } from '../components/elrendezes.js';
+import { MentesKartya, PinKartya } from './biztonsag.js';
 import { programVerzio } from '../sw-kliens.js';
 import { useSzinkron } from '../adat.js';
 import { hibasakEldobasa, szinkron } from '../sync.js';
@@ -169,10 +170,8 @@ export function BeallitasokKepernyo({ email, offline, onKilepes }) {
           <p class="hiba uzenet" role="alert">${uzenet}</p>
         </section>
         <${SzinkronKartya} />
-        <section class="kartya">
-          <h2>Biztonság és mentés</h2>
-          <${Keszul} cim="PIN-kód, JSON-mentés és visszatöltés, CSV-export" lepes="8" />
-        </section>
+        <${MentesKartya} />
+        <${PinKartya} />
         <div class="szeles"><${Rendszerallapot} /></div>
       </div>
     </div>

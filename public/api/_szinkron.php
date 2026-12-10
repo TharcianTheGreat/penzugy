@@ -406,6 +406,25 @@ function gyerekek_mentese(PDO $pdo, string $tipus, string $id, array $gyerekek):
 }
 
 /**
+ * Egy egység mezőinek ellenőrzése és normalizálása (a szinkron és a mentés visszatöltése is ezt használja).
+ *
+ * @return array{0: array, 1: array} [a fő sor az adatbázis formátumában, a gyerekelemek]
+ */
+function egyseg_beolvasasa(string $tipus, mixed $adat): array
+{
+    if (!is_array($adat)) {
+        throw new AdatHiba('Hiányzó adat');
+    }
+    $sor = ['id' => mezo('uuid', $adat['id'] ?? null, 'id')];
+    foreach (entitasok()[$tipus] as $nev => $szabaly) {
+        $sor[$nev] = mezo($szabaly, $adat[$nev] ?? null, $nev);
+    }
+    $sor['modositva'] = mezo('ido', $adat['modositva'] ?? null, 'modositva');
+    $sor['torolve'] = mezo('logikai', $adat['torolve'] ?? false, 'torolve');
+    return [$sor, gyerekek_normalizalasa($tipus, $adat)];
+}
+
+/**
  * Egy beérkező változás alkalmazása. Eredmény: elfogadva | regebbi (a szerveren újabb vagy
  * ugyanaz van, nem hiba) | hibas (a változás érvénytelen, újraküldve sem lesz jó).
  */
@@ -417,20 +436,10 @@ function valtozas_alkalmazasa(PDO $pdo, mixed $valtozas): array
     $eredmeny = ['tipus' => $tipus, 'id' => $id];
 
     try {
-        $entitasok = entitasok();
-        if (!is_string($tipus) || !isset($entitasok[$tipus]) || in_array($tipus, CSAK_LETOLTHETO, true)) {
+        if (!is_string($tipus) || !isset(entitasok()[$tipus]) || in_array($tipus, CSAK_LETOLTHETO, true)) {
             throw new AdatHiba('Ismeretlen vagy nem feltölthető típus');
         }
-        if (!is_array($adat)) {
-            throw new AdatHiba('Hiányzó adat');
-        }
-        $sor = ['id' => mezo('uuid', $adat['id'] ?? null, 'id')];
-        foreach ($entitasok[$tipus] as $nev => $szabaly) {
-            $sor[$nev] = mezo($szabaly, $adat[$nev] ?? null, $nev);
-        }
-        $sor['modositva'] = mezo('ido', $adat['modositva'] ?? null, 'modositva');
-        $sor['torolve'] = mezo('logikai', $adat['torolve'] ?? false, 'torolve');
-        $gyerekek = gyerekek_normalizalasa($tipus, $adat);
+        [$sor, $gyerekek] = egyseg_beolvasasa($tipus, $adat);
         $eredmeny['id'] = $sor['id'];
     } catch (AdatHiba $e) {
         return $eredmeny + ['eredmeny' => 'hibas', 'hiba' => $e->getMessage()];

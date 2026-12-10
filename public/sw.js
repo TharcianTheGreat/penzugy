@@ -31,6 +31,8 @@ const FAJLOK = [
   'assets/js/router.js',
   'assets/js/sw-kliens.js',
   'assets/js/foto.js',
+  'assets/js/pin.js',
+  'assets/js/mentes.js',
   'assets/js/logic/penz.js',
   'assets/js/logic/torzsadat.js',
   'assets/js/logic/rogzites.js',
@@ -47,6 +49,7 @@ const FAJLOK = [
   'assets/js/components/navigacio.js',
   'assets/js/components/elrendezes.js',
   'assets/js/components/frissites-sav.js',
+  'assets/js/components/pin-zar.js',
   'assets/js/screens/belepes.js',
   'assets/js/screens/attekinto.js',
   'assets/js/screens/rogzites.js',
@@ -61,6 +64,7 @@ const FAJLOK = [
   'assets/js/screens/torzsadat/boltok.js',
   'assets/js/screens/torzsadat/cimkek.js',
   'assets/js/screens/beallitasok.js',
+  'assets/js/screens/biztonsag.js',
 ];
 
 // Fejlesztés közben (localhost) előbb a hálózatot kérdezi, hogy minden mentés azonnal látsszon;

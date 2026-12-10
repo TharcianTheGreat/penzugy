@@ -12,6 +12,8 @@ import { helyiAdatTorlese, kimenoSzam } from './db.js';
 import { Navigacio } from './components/navigacio.js';
 import { FrissitesSav } from './components/frissites-sav.js';
 import { UzenetSav } from './components/uzenet.js';
+import { PinZar, useZar } from './components/pin-zar.js';
+import { feloldas, pinTorles, tetlensegFigyelesInditasa } from './pin.js';
 import { Ikon } from './components/ikon.js';
 import { BelepesKepernyo } from './screens/belepes.js';
 import { AttekintoKepernyo } from './screens/attekinto.js';
@@ -51,6 +53,7 @@ function kepernyoValasztas({ reszek, lekerdezes }, fiok, onKilepes) {
 function App() {
   const [fiok, setFiok] = useState({ allapot: 'betoltes' });
   const utvonal = useUtvonal();
+  const zarolva = useZar();
 
   useEffect(() => {
     fiokEllenorzes().then(setFiok);
@@ -81,6 +84,7 @@ function App() {
     if (!eredmeny.ok) return eredmeny.uzenet;
     szinkronLeallitasa();
     await helyiAdatTorlese();
+    pinTorles(); // a PIN ehhez a belépéshez tartozik; újbóli belépés után újat lehet megadni
     setFiok({ allapot: 'kilepve' });
     location.hash = '#/';
     return null;
@@ -95,13 +99,17 @@ function App() {
   if (fiok.allapot === 'kilepve') {
     return html`<${BelepesKepernyo}
       hibauzenet=${fiok.uzenet}
-      onBelepve=${(email) => setFiok({ allapot: 'belepve', email })}
+      onBelepve=${(email) => {
+        feloldas(); // jelszóval épp most lépett be: ne kérjen rögtön PIN-t is
+        setFiok({ allapot: 'belepve', email });
+      }}
     />`;
   }
 
   const { menu, fab, tartalom } = kepernyoValasztas(utvonal, fiok, onKilepes);
   return html`
-    <div class="app">
+    ${zarolva && html`<${PinZar} onKilepes=${onKilepes} />`}
+    <div class="app" inert=${zarolva} aria-hidden=${zarolva ? 'true' : undefined}>
       <${Navigacio} aktiv=${menu} />
       <main class="tartalom"><${FrissitesSav} />${tartalom}</main>
       ${fab &&
@@ -118,3 +126,4 @@ const gyoker = document.getElementById('app');
 gyoker.textContent = '';
 render(html`<${App} />`, gyoker);
 swRegisztracio();
+tetlensegFigyelesInditasa();

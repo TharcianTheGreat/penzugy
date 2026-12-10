@@ -11,6 +11,7 @@ declare(strict_types=1);
 
 require __DIR__ . '/_bootstrap.php';
 require __DIR__ . '/_szinkron.php';
+require __DIR__ . '/_mentes.php';
 
 const MAX_VALTOZAS = 500;
 
@@ -47,5 +48,8 @@ if ($eredmenyek !== null) {
     $valasz = ['eredmenyek' => $eredmenyek] + $valasz;
 }
 $valasz['szerver_ido'] = gmdate('Y-m-d\TH:i:s\Z');
+
+// Napi automatikus mentés, ha az adat változott (hibánál csak naplóz).
+napi_mentes($pdo);
 
 json_valasz($valasz);

@@ -440,6 +440,8 @@ public_html/penzugy/
 │   │   ├── sync.js      szinkron menete, automatikus indítás, állapot, fotósor feltöltése
 │   │   ├── adat.js      Preact hookok: useTipus, useKimenoKulcsok, useSzinkron
 │   │   ├── foto.js      blokkfotó kicsinyítése (≤ 1600 px, JPEG 85%)
+│   │   ├── pin.js       PIN-zár: PBKDF2-hash, hibás próbák utáni várakozás, tétlenségfigyelés
+│   │   ├── mentes.js    mentés letöltése, beolvasása (.json vagy .json.gz), visszatöltése, CSV-export
 │   │   ├── logic/       tiszta függvények, DOM nélkül (node --test)
 │   │   │   ├── penz.js        forintformázás, összeg beolvasása
 │   │   │   ├── rogzites.js    maradékszámítás, számbillentyűzet, ellenőrzés, rekord ↔ űrlap, dátumok, javaslatok
@@ -448,15 +450,17 @@ public_html/penzugy/
 │   │   │   └── egyenleg.js    tárcaegyenlegek, havi költés kategóriánként, arányos szétosztás csoportra
 │   │   ├── components/  navigáció, két panel, fejléc, ikonok, frissítési sáv, urlap.js (mezők, chipek,
 │   │   │                szín-, ikonválasztó, kapcsoló), kategoria-racs.js, tarca-valaszto.js,
-│   │   │                szambillentyuzet.js, bolt-valaszto.js, datum-valaszto.js, uzenet.js (visszajelzés)
+│   │   │                szambillentyuzet.js, bolt-valaszto.js, datum-valaszto.js, uzenet.js (visszajelzés),
+│   │   │                pin-zar.js (zárképernyő)
 │   │   └── screens/     belepes, attekinto (utolsó 10 tétel), rogzites, atvezetes, lista (szűrőpanellel),
-│   │                    reszletek, beallitasok,
+│   │                    reszletek, beallitasok, biztonsag (mentés, export, PIN kártyái),
 │   │                    torzsadat.js + torzsadat/ (kategoriak, tarcak, csoportok, boltok, cimkek, kozos)
 │   ├── lib/             preact 10.29.8, htm 3.1.1, idb 8.0.4 (később chart.js) – helyben, verziók a VERZIOK.txt-ben
 │   └── icons/
 └── api/
     ├── _bootstrap.php   adatbázis-kapcsolat, jogosultság, CSRF-ellenőrzés, JSON-válasz
     ├── _szinkron.php    mezőszabályok, üzleti ellenőrzések, mentés verziószámmal, letöltés lapozva
+    ├── _mentes.php      teljes JSON-mentés, napi automatikus mentés, visszatöltés
     ├── belepes.php
     ├── kilepes.php
     ├── en.php
@@ -470,7 +474,7 @@ public_html/penzugy/
 penzugy_adat/            a webgyökéren kívül
 ├── config.php           adatbázis-hozzáférés (a repóban csak config.minta.php)
 ├── csatolmanyok/        blokkfotók
-└── mentesek/            napi adatbázis-mentések
+└── mentesek/            napi mentések (penzugy-ÉÉÉÉ-HH-NN.json.gz, a legutóbbi 30) és visszatöltés előttiek
 ```
 
 Ha a tárhely nem enged a webgyökéren kívülre írni, a `penzugy_adat` mappa belülre kerül, egy minden hozzáférést tiltó `.htaccess` fájllal.
@@ -505,8 +509,9 @@ Pénzügyi adatról van szó, ezért a belépés, a titkosított kapcsolat és a
 
 Mentés:
 
-- Napi automatikus adatbázis-mentés cronnal (`mysqldump`), 30 napig megtartva a `penzugy_adat/mentesek/` mappában. Ha nincs `mysqldump`, ugyanezt egy PHP-s mentőszkript végzi, amit a tárhely cronja vagy egy külső ütemező hív. Ha cron sincs, a tárhely saját mentése és heti kézi JSON-mentés.
-- Az appból bármikor letölthető egy teljes JSON-mentés, és vissza is tölthető.
+- Napi automatikus mentés a `penzugy_adat/mentesek/` mappába, tömörített JSON-ban; a legutóbbi 30 marad meg. Cron és `mysqldump` nem kell hozzá: az adat csak szinkronnal változik, ezért a szinkron végén készül, ha az adat változott (naponta egy fájl, legfeljebb 10 percenként frissítve).
+- Az appból bármikor letölthető egy teljes JSON-mentés, és vissza is tölthető. Hetente érdemes letölteni és máshol is eltenni; a Beállítások 7 nap után figyelmeztet.
+- A mentés minden adattáblát tartalmaz (a törölt rekordokat is), fiókadatot, jelszó-hasht és eszköztokent nem. A blokkfotók fájljai nincsenek benne, azok a `csatolmanyok/` mappában maradnak.
 - A tablet helyi adattára csak másolat: ha törlődik, egy `ota_verzio=0` szinkron visszaállítja. A még fel nem töltött változások és fotók számát a felület folyamatosan mutatja.
 
 ## Ütemterv: az első verzió
@@ -535,6 +540,7 @@ Kilenc lépés, mindegyik kipróbálható eredménnyel zárul. A sorrend azért 
     - Megvalósítva. Az egyenleg a mai napig számol (a jövőbeli dátumú tételek külön jelzéssel). Tárcacsoport választható (megjegyzi), a havi költés ilyenkor csak a csoport tárcáiból fizetett részt mutatja, a bontássorok között arányosan, forintra pontosan elosztva (legnagyobb maradék módszer). Havi költés: hónapléptető, kiadás/bevétel, előző hónap összevetése, főkategóriánként sáv, kibontva az alkategóriák, és átkattintás a szűrt listára. Tárcára koppintva a lista arra a tárcára szűr. Az egyenleg a Törzsadatok → Tárcák listájában is látszik. Ellenőrzés: az egyenlegek és a havi összegek egyeztek a szerveren SQL-lel számoltakkal; a valós banki egyenleggel való egyeztetés élő adatokkal, a te dolgod. Ha eltérés van, a tárca nyitó egyenlegével vagy egy korrekciós tétellel igazítható (külön egyeztető funkció még nincs).
 8. **Mentés és élesítés:** napi mentés, JSON-export és visszatöltés, PIN-zár, egy hét valós használat a tableten.
     - Kész, ha egy teljes visszatöltés hibátlanul helyreállítja az adatokat.
+    - Megvalósítva (a valós használat még hátravan). Visszatöltéskor a szerver előbb elmenti a mostani állapotot, aztán egyetlen adatbázis-tranzakcióban ellenőrzi és beírja a mentést (bármilyen hibánál semmi nem változik); minden rekord új verziószámot kap, ami nincs a mentésben, törölt lesz, így a tablet a szokásos szinkronnal kapja meg az állapotot. A tablet csak üres kimenő sorral enged visszatölteni. Ugyanez az út visz át mindent a Macről a tárhelyre. CSV-export (Excelhez) időszakra, soronként egy bontássor. PIN-zár: 4–6 jegy, PBKDF2-hash a tableten, indításkor és 5 perc tétlenség után; 5 hibás próba után 30 mp-től duplázódó várakozás; elfelejtett PIN esetén kilépés és jelszavas belépés. Ellenőrzés: API-teszt (hibás mentés elutasítva változás nélkül, visszatöltés után a tablet megkapja a törléseket), böngészőben letöltés, .json.gz visszatöltés, zár, tétlenség, telefonméret; `tests/pin.test.mjs`.
 
 ## Későbbi verziók
 

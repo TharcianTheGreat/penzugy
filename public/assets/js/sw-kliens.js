@@ -17,8 +17,18 @@ export function frissitesFigyeles(f) {
   return () => figyelok.delete(f);
 }
 
+let regisztracio = null;
+
 export function frissitesAlkalmazasa() {
-  varakozo?.postMessage({ tipus: 'AKTIVALAS' });
+  // A legfrissebb várakozó verzió kapja az üzenetet (közben újabb is települhetett).
+  const worker = regisztracio?.waiting ?? varakozo;
+  if (!worker) {
+    location.reload();
+    return;
+  }
+  worker.postMessage({ tipus: 'AKTIVALAS' });
+  // Ha a vezérlőváltás valamiért elmaradna, a sáv ne ragadjon „Frissítés…” állapotban.
+  setTimeout(() => location.reload(), 4000);
 }
 
 export async function swRegisztracio() {
@@ -37,6 +47,7 @@ export async function swRegisztracio() {
   let reg;
   try {
     reg = await navigator.serviceWorker.register('sw.js');
+    regisztracio = reg;
   } catch (e) {
     console.warn('A service worker nem regisztrálható:', e);
     return;

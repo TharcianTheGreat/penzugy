@@ -6,6 +6,7 @@
 declare(strict_types=1);
 
 require __DIR__ . '/_bootstrap.php';
+require __DIR__ . '/_mentes.php';
 
 metodus('GET');
 belepes_kotelezo();
@@ -28,6 +29,17 @@ if (config_utvonal() !== null) {
     }
 }
 
+// Az automatikus napi mentések (a legutóbbi néhány).
+$mentesek = null;
+if (config_utvonal() !== null) {
+    try {
+        $lista = mentesek_listaja();
+        $mentesek = ['darab' => count($lista), 'legutobbi' => array_slice($lista, 0, 5)];
+    } catch (Throwable $e) {
+        $mentesek = ['hiba' => 'A mentések mappája nem olvasható'];
+    }
+}
+
 $https = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
     || (($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https');
 
@@ -38,4 +50,6 @@ json_valasz([
     'https' => $https,
     'szerver_ido_utc' => gmdate('Y-m-d\TH:i:s\Z'),
     'adatbazis' => $adatbazis,
+    'mentesek' => $mentesek,
+    'gzip' => function_exists('gzencode'),
 ]);

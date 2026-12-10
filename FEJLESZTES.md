@@ -105,6 +105,14 @@ mariadb --default-character-set=utf8mb4 penzugy -e "SELECT szerver_verzio, nev, 
 
 A fotók a `adat/csatolmanyok/` mappába kerülnek (a tárhelyen `penzugy_adat/csatolmanyok/`), a webgyökéren kívül, és csak belépve tölthetők le. A tablet feltöltés előtt 1600 px-re kicsinyíti őket (általában 100–500 kB), így a PHP alapértelmezett 2 MB-os `upload_max_filesize` korlátja is elég. A szerver ettől függetlenül legfeljebb 5 MB-ot fogad el.
 
+## Mentés és visszatöltés
+
+- **Napi mentés:** magától készül az `adat/mentesek/` mappába (a tárhelyen `penzugy_adat/mentesek/`), `penzugy-ÉÉÉÉ-HH-NN.json.gz` néven, amikor a szinkron változást talál. A legutóbbi 30 marad meg. Cron nem kell hozzá.
+- **Kézi mentés:** Beállítások → Mentés és export → *Teljes mentés letöltése*. Ezt hetente érdemes máshová is eltenni.
+- **Visszatöltés:** ugyanott, *Mentésfájl kiválasztása…*. A letöltött `.json` és a szerver napi `.json.gz` fájlja is jó. A szerver előtte elmenti a mostani állapotot (`penzugy-visszatoltes-elott-….json.gz`, a legutóbbi 5 marad).
+- **Költözés a Macről a tárhelyre:** a Macen tölts le egy mentést, a tárhelyen lépj be, és töltsd vissza. A blokkfotókat külön kell átmásolni (`adat/csatolmanyok/` → `penzugy_adat/csatolmanyok/`).
+- Nagy mentésnél a tárhely `post_max_size` beállítása lehet a korlát (alapból általában 8–64 MB); ilyenkor a program ezt írja ki.
+
 ## Tesztek
 
 ```bash
