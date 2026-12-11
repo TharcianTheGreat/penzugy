@@ -105,9 +105,11 @@ async function fotokFeltoltese() {
 
 let futo = null;
 let ujraKell = false;
+let lezarva = false; // kilépés közben: új szinkronkör nem indulhat (a törölt adatbázist újra létrehozná)
 
 /** Szinkron indítása. Ha már fut, a végén még egyszer lefut (így a közben mentett változás is felmegy). */
 export function szinkron() {
+  if (lezarva) return Promise.resolve();
   if (futo) {
     ujraKell = true;
     return futo;
@@ -117,7 +119,7 @@ export function szinkron() {
       do {
         ujraKell = false;
         await egyKor();
-      } while (ujraKell);
+      } while (ujraKell && !lezarva);
     } finally {
       futo = null;
       await szamlalokFrissitese();
@@ -134,6 +136,8 @@ async function egyKor() {
     let jelzo = await helyi.metaOlvas('ujraepites');
     let kapott = jelzo ? new Set() : null;
     let verzio = jelzo ? 0 : ((await helyi.metaOlvas('verzio')) ?? 0);
+    // Üres helyi tár mellett tárolt verzió (pl. egy kilépéssel összeakadt régi kör nyoma): mindent le kell tölteni.
+    if (verzio > 0 && (await helyi.uresTar())) verzio = 0;
     let ismert = (await helyi.metaOlvas('adatbazis')) ?? '';
 
     let kesz = false;
@@ -220,6 +224,7 @@ let leallitok = [];
 
 export function szinkronInditasa() {
   szinkronLeallitasa();
+  lezarva = false;
   helyi.tartosTarhelyKerese();
 
   let kesleltetes = null;
@@ -255,6 +260,21 @@ export function szinkronInditasa() {
 export function szinkronLeallitasa() {
   leallitok.forEach((f) => f());
   leallitok = [];
+}
+
+/**
+ * Kilépés előtt: leállítja az automatikus indítást, megvárja a még futó kört, és amíg a
+ * szinkronInditasa() újra nem engedi, új kör nem indulhat. Így egy késve érkező válasz nem írhat
+ * a kilépéskor törölt (és ettől újra létrejövő) helyi adatbázisba.
+ */
+export async function szinkronLezarasa() {
+  szinkronLeallitasa();
+  lezarva = true;
+  try {
+    await futo;
+  } catch {
+    // a félbemaradt kör hibája itt nem számít
+  }
 }
 
 /** Elutasított változások eldobása, majd teljes újraszinkron a szerver változatával. */

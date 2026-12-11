@@ -30,13 +30,13 @@ Az R1-… számok a lap alján lévő technikai függelékre mutatnak.
 | ✅ B6 | Ha egy eszköz órája siet, az onnan mentett tételeket később a helyes órájú eszköz nem tudja módosítani: a javítás szó nélkül visszaáll. | R1-47, R1-48 |
 | ✅ B7 | A lista napi összesítője a 150 tételes lapozás határán csak részösszeg. Éjfél után a nyitva hagyott app a tegnapi napot tekinti mainak. | R1-25, R1-50 |
 
-## C) Kezelési hibák a tableten
+## C) Kezelési hibák a tableten — ✅ mind javítva (2–3. javítási csomag)
 
 | # | Mi a hiba | Hivatkozás |
 |---|---|---|
-| C1 | Álló tableten a szinkronállapot-jelző („Offline”) rálóg a számbillentyűzet 0 gombjára; rákoppintva a Beállítások nyílik meg, a félig kitöltött űrlap elvész. | R1-32 |
+| ✅ C1 | Álló tableten a szinkronállapot-jelző („Offline”) rálóg a számbillentyűzet 0 gombjára; rákoppintva a Beállítások nyílik meg, a félig kitöltött űrlap elvész. | R1-32 |
 | ✅ C2 | Gyenge térerőn indításkor a „Betöltés…” felirat nagyon sokáig áll, pedig a helyi adatokkal már működhetne. | R1-17 |
-| C3 | A kilépés és egy éppen futó szinkron összeakadhat, ezért újbóli belépés után üresnek látszik az app. | R1-18 |
+| ✅ C3 | A kilépés és egy éppen futó szinkron összeakadhat, ezért újbóli belépés után üresnek látszik az app. | R1-18 |
 
 ## D) Biztonság
 
@@ -92,6 +92,19 @@ Fontos: az új `sql/003_adatbazis_azonosito.sql` fájlt minden adatbázison le k
 | B7 | A lista napi összege a 150 tételes lapozás határán is a teljes napot mutatja. Az áttekintő és a lista éjfélkor (és az app előtérbe kerülésekor) átvált a következő napra. Hónapváltáskor a havi nézet is továbblép, ha éppen az aktuális hónapot mutatta. |
 
 Ellenőrzés: 60 automata teszt fut (13 szerveroldali). Böngészőben a teszt-adatbázissal kipróbáltam a B1–B5-öt. A dupla mentés tesztjében három gyors kattintásra is egy tárca jött létre. A csoportnézetben a kártya és a lista is 5 000 Ft-ot mutatott.
+
+## Javítások – 3. csomag (2026-12-11)
+
+| # | Mit csinál most a program |
+|---|---|
+| C1 | Alsó menüs elrendezésben (álló tablet, telefon) a szinkronjelző rejtve van, amíg a számbillentyűzet látszik, így nem lóg a 0 gombra. Ha félig kitöltött tételnél a menüre koppintasz, az app előbb rákérdez. Érintetlen űrlapnál és a Mégse gombnál nem kérdez. |
+| C3 | Kilépéskor az app leállítja az automatikus szinkront, megvárja a még futó kört, és csak utána törli a helyi adatokat. Ha a kilépés nem sikerül (pl. nincs net), a szinkron folytatódik. Végső védelemként, ha a helyi tár üres, a tárolt verziószámtól függetlenül mindent letölt. |
+
+Ellenőrzés böngészőben, a teszt-adatbázissal (álló tablet méret):
+- az „Offline” jelző a billentyűzet alatt rejtve, bezárás után látszik;
+- a menüre koppintás félig kitöltött tételnél rákérdez, „Mégse” után az összeg megmarad;
+- kilépés után egy újabb szinkronhívás sem hozza létre a helyi adatbázist;
+- üres tár és a szerverével egyező verziószám mellett mind a 45 kategória visszajön.
 
 ## Függelék: a teljes technikai lista (angolul, fejlesztéshez)
 

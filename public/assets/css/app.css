@@ -231,6 +231,11 @@ h2 { font-size: 1rem; }
   text-decoration: none;
 }
 .nav-allapot.hiba { background: var(--hiba); }
+/* Alsó menünél a szinkronjelző a számbillentyűzet 0 gombjára lógna (rákoppintva elveszne az űrlap):
+   amíg a billentyűzet látszik, elrejtjük. */
+@media (max-width: 900px) {
+  body:has(.rogz-billentyuzet:not(.rejtett)) .nav-allapot { display: none; }
+}
 
 .tartalom { padding-bottom: calc(var(--nav-magassag) + env(safe-area-inset-bottom) + 88px); }
 

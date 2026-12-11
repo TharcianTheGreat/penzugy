@@ -7,7 +7,7 @@ import { fiokEllenorzes, kilepes } from './fiok.js';
 import { helyiIr } from './helyi.js';
 import { useUtvonal } from './router.js';
 import { swRegisztracio } from './sw-kliens.js';
-import { szinkron, szinkronInditasa, szinkronLeallitasa } from './sync.js';
+import { szinkron, szinkronInditasa, szinkronLeallitasa, szinkronLezarasa } from './sync.js';
 import { helyiAdatTorlese, kimenoSzam } from './db.js';
 import { Navigacio } from './components/navigacio.js';
 import { FrissitesSav } from './components/frissites-sav.js';
@@ -84,9 +84,14 @@ function App() {
     if (!kenyszer && fuggo + fotok + hibas > 0) {
       return `Még ${fuggo + fotok + hibas} változás vagy fotó nincs a szerveren (${hibas} elutasítva). Szinkronizálj, vagy dobd el az elutasítottakat a kilépés előtt.`;
     }
+    // Mostantól nem indulhat új szinkronkör, és a még futót megvárjuk: egy késve érkező válasz
+    // különben a törölt helyi adatbázist újra létrehozná, régi verziószámmal.
+    await szinkronLezarasa();
     const eredmeny = await kilepes();
-    if (!eredmeny.ok) return eredmeny.uzenet;
-    szinkronLeallitasa();
+    if (!eredmeny.ok) {
+      szinkronInditasa(); // a kilépés nem sikerült (pl. nincs net): a szinkron folytatódik
+      return eredmeny.uzenet;
+    }
     await helyiAdatTorlese();
     pinTorles(); // a PIN ehhez a belépéshez tartozik; újbóli belépés után újat lehet megadni
     setFiok({ allapot: 'kilepve' });

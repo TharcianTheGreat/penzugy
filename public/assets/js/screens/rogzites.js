@@ -73,6 +73,25 @@ function RogzitoUrlap({ meglevo, kezdoTipus, adatok }) {
   const [feldolgozas, setFeldolgozas] = useState(0);
   const [mentes, setMentes] = useState(false);
 
+  // Elhagyásvédelem: ha a félig kitöltött űrlapról a menüvel lépnél el, előbb megkérdezi.
+  // (A Mégse gomb szándékos elvetés, arra nem kérdez.)
+  const kezdoA = useRef(a);
+  const valtozott = a !== kezdoA.current || ujFotok.length > 0;
+  const valtozottRef = useRef(false);
+  valtozottRef.current = valtozott && !mentes;
+  useEffect(() => {
+    const kattintas = (e) => {
+      const link = e.target.closest?.('.nav a[href]');
+      if (!link || !valtozottRef.current) return;
+      if (!confirm('A félig kitöltött tétel nincs mentve, és elvész. Elhagyod az oldalt?')) {
+        e.preventDefault();
+        e.stopPropagation();
+      }
+    };
+    document.addEventListener('click', kattintas, true);
+    return () => document.removeEventListener('click', kattintas, true);
+  }, []);
+
   const kiadas = a.tipus === 'kiadas';
   const tetelek = maradekkal(a.vegosszeg, a.tetelek);
   const fizetesek = maradekkal(a.vegosszeg, a.fizetesek);

@@ -373,6 +373,12 @@ export async function ujraepitesVege(jelzo) {
 }
 
 /** Kilépéskor: a teljes helyi adatbázis törlése. */
+/** Igaz, ha a helyi tárban nincs se kategória, se tranzakció (a szerver mindig ad kategóriákat). */
+export async function uresTar() {
+  const db = await adatbazis();
+  return (await db.count('kategoria')) === 0 && (await db.count('tranzakcio')) === 0;
+}
+
 export async function helyiAdatTorlese() {
   if (dbIgeret) {
     (await dbIgeret).close();
