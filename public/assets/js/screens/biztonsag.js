@@ -271,6 +271,11 @@ export function PinKartya() {
         Bekapcsolva az app induláskor és 5 perc tétlenség után PIN-kódot kér. Ez a tabletet védi, ha más
         is kézbe veszi; a PIN csak ezen az eszközön érvényes.
       </p>
+      <p class="halvany kis-szoveg">
+        Fontos: ne mentsd el a jelszót a Chrome-ban, és legyen képernyőzár a tableten. A mentett jelszóval
+        (a böngésző adatainak törlése után) a PIN megkerülhető. Ha egy eszköz elveszett, a „Belépett eszközök”
+        résznél kiléptetheted.
+      </p>
       ${!mod &&
       html`<div class="gombsor">
         ${!beallitva && html`<button type="button" class="gomb fo" onClick=${() => setMod('uj')}>PIN-kód beállítása</button>`}

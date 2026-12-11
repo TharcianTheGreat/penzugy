@@ -5,9 +5,10 @@
 export const KILEPTETVE_ESEMENY = 'penzugy:kileptetve';
 
 export async function api(utvonal, { metodus = 'GET', adat, idokorlatMs = 0 } = {}) {
-  const beallitas = { method: metodus, credentials: 'same-origin', cache: 'no-store', headers: {} };
+  // A saját fejlécet a szerver minden kérésnél megköveteli (a GET-nél is: így a böngészőbe beírt
+  // API-cím nem ad ki adatot).
+  const beallitas = { method: metodus, credentials: 'same-origin', cache: 'no-store', headers: { 'X-Requested-With': 'penzugy' } };
   if (metodus !== 'GET') {
-    beallitas.headers['X-Requested-With'] = 'penzugy';
     beallitas.headers['Content-Type'] = 'application/json';
     beallitas.body = JSON.stringify(adat ?? {});
   }

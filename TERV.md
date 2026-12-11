@@ -400,6 +400,7 @@ Minden létrehozás, módosítás és törlés a szinkron-végponton keresztül 
 | --- | --- | --- |
 | `/api/belepes.php` | POST | E-mail és jelszó alapján beléptet, és tartós eszköztokent ad a tabletnek |
 | `/api/kilepes.php` | POST | Visszavonja az eszköztokent |
+| `/api/eszkozok.php` | GET / POST | A fiókba belépett eszközök listája; POST `{id}` egy másik eszközt, `{mindenMas: true}` minden más eszközt kiléptet (pl. elveszett tablet) |
 | `/api/en.php` | GET | A belépett felhasználó adatai, vagy 401; az app ezzel dönti el, kell-e a belépő képernyő |
 | `/api/allapot.php` | GET | Szerverállapot (PHP, bővítmények, adatbázis, HTTPS, óraeltérés), csak belépve |
 | `/api/szinkron.php?ota_verzio=<szám>` | GET | Visszaadja az adott verzió óta történt összes változást (egységenként) és a legutóbbi verziószámot. `ota_verzio=0` a teljes adatbázist adja (első indítás, helyi adattár újraépítése) |
@@ -409,6 +410,8 @@ Minden létrehozás, módosítás és törlés a szinkron-végponton keresztül 
 | `/api/kimutatas.php` | GET | Összesítések kategória, címke, bolt vagy tárca szerint, tetszőleges időszakra |
 | `/api/export.php?tol=&ig=` | GET | CSV-export a bontássorokkal, soronként egy bontás |
 | `/api/mentes.php` | GET / POST | Teljes JSON-mentés letöltése, illetve visszatöltése |
+
+Minden kéréshez kell az app saját `X-Requested-With: penzugy` fejléce, a GET-hez is: a böngésző címsorába beírt API-cím így nem ad ki adatot (pl. egy PIN-nel zárt tableten). Kivétel a blokkfotó letöltése, mert azt képként és új lapon is megnyitja az app. Jelszócserénél (`bin/felhasznalo.php`) minden eszköz kilép.
 
 A szerver mentés előtt újra ellenőrzi a szabályokat (összegek egyezése, létező kategória és tárca). A tabletes ellenőrzés csak kényelmi funkció, nem védelem.
 
@@ -493,7 +496,7 @@ penzugy_adat/            a webgyökéren kívül
 └── mentesek/            napi mentések (penzugy-ÉÉÉÉ-HH-NN.json.gz, a legutóbbi 30) és visszatöltés előttiek
 ```
 
-Ha a tárhely nem enged a webgyökéren kívülre írni, a `penzugy_adat` mappa belülre kerül, egy minden hozzáférést tiltó `.htaccess` fájllal.
+Ha a tárhely nem enged a webgyökéren kívülre írni, a `penzugy_adat` mappa belülre kerül, egy minden hozzáférést tiltó `.htaccess` fájllal. Ezt és egy üres `index.html`-t a program magától is létrehozza, ha hiányzik, a Beállítások / Rendszerállapot pedig figyelmeztet, hogy az adatmappa a webgyökéren belül van. (Nginx-alapú tárhelyen a `.htaccess` nem hat, ott az adatmappának kívül kell lennie.)
 
 ### Helyi fejlesztés
 

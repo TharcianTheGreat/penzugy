@@ -87,7 +87,7 @@ export function PinZar({ onKilepes }) {
   async function kilepes(kenyszer = false) {
     if (kenyszer && !confirm('A még fel nem töltött vagy elutasított változások és fotók elvesznek. Kilépsz?')) return;
     setKilepesHiba('');
-    const uzenet = await onKilepes({ kenyszer });
+    const uzenet = await onKilepes({ kenyszer, pinZarbol: true });
     if (uzenet) {
       setKilepesHiba(uzenet);
       // Elfelejtett PIN mellett nincs más kiút: a fel nem töltött adatok árán is ki lehessen lépni.
@@ -119,7 +119,8 @@ export function PinZar({ onKilepes }) {
         ${elfelejtett &&
         html`<div class="figyelmeztetes pin-segitseg">
           <p>
-            A PIN-kód nem állítható vissza. Kilépés után e-mail-címmel és jelszóval újra be tudsz lépni,
+            A PIN-kód nem állítható vissza. Kilépés után e-mail-címmel és jelszóval újra be tudsz lépni
+            (a jelszót kézzel kell beírni, a böngészőben mentett jelszó ilyenkor nem használható),
             és új PIN-kódot adhatsz meg. Az adataid a szerveren megmaradnak; a még fel nem töltött
             tételeket a kilépés előtt feltölti (ehhez internet kell).
           </p>

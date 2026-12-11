@@ -8,7 +8,11 @@ const LETOLTES_KULCS = 'utolsoMentesLetoltes';
 async function fajlLetoltes(utvonal, alapNev) {
   let valasz;
   try {
-    valasz = await fetch('api/' + utvonal, { credentials: 'same-origin', cache: 'no-store' });
+    valasz = await fetch('api/' + utvonal, {
+      credentials: 'same-origin',
+      cache: 'no-store',
+      headers: { 'X-Requested-With': 'penzugy' },
+    });
   } catch {
     throw new Error('A szerver nem érhető el. A letöltéshez internet kell.');
   }

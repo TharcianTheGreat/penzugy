@@ -77,7 +77,7 @@ function App() {
    * Kilépés. Alapból csak akkor, ha minden fent van a szerveren. A „kenyszer” az elfelejtett PIN-kód
    * esetére való: ilyenkor a fel nem töltött változások elvesznek, de a felhasználó nem ragad be.
    */
-  async function onKilepes({ kenyszer = false } = {}) {
+  async function onKilepes({ kenyszer = false, pinZarbol = false } = {}) {
     // Előbb minden menjen fel, különben a kilépéssel törölt helyi adatokkal elveszne.
     await szinkron();
     const { fuggo, fotok, hibas } = await kimenoSzam();
@@ -94,6 +94,9 @@ function App() {
     }
     await helyiAdatTorlese();
     pinTorles(); // a PIN ehhez a belépéshez tartozik; újbóli belépés után újat lehet megadni
+    // Elfelejtett PIN után a következő belépéshez kézzel beírt jelszó kell: a böngészőben mentett
+    // jelszóval különben bárki megkerülhetné a PIN-t (D2).
+    if (pinZarbol) helyiIr('kezziJelszo', true);
     setFiok({ allapot: 'kilepve' });
     location.hash = '#/';
     return null;

@@ -38,13 +38,13 @@ Az R1-… számok a lap alján lévő technikai függelékre mutatnak.
 | ✅ C2 | Gyenge térerőn indításkor a „Betöltés…” felirat nagyon sokáig áll, pedig a helyi adatokkal már működhetne. | R1-17 |
 | ✅ C3 | A kilépés és egy éppen futó szinkron összeakadhat, ezért újbóli belépés után üresnek látszik az app. | R1-18 |
 
-## D) Biztonság
+## D) Biztonság — ✅ mind javítva (4. javítási csomag)
 
 | # | Mi a hiba | Hivatkozás |
 |---|---|---|
-| D1 | Elveszett vagy ellopott tablet belépését nem lehet visszavonni, és a jelszócsere sem léptet ki más eszközöket. | R1-63 |
-| D2 | A PIN megkerülhető: „Elfelejtettem” → Kilépés → a Chrome-ban mentett jelszóval újra be lehet lépni. A PIN a böngészőben beírt API-címeket sem védi. | R1-42, R1-43 |
-| D3 | Ha az adatmappa a nyilvános mappába kerülne (`public_html` alá), egyetlen `.htaccess` védené. A Tárhely.Eu-nál a `public_html`-en kívülre tesszük, ott ez nem gond. | R1-64, R1-65 |
+| ✅ D1 | Elveszett vagy ellopott tablet belépését nem lehet visszavonni, és a jelszócsere sem léptet ki más eszközöket. | R1-63 |
+| ✅ D2 | A PIN megkerülhető: „Elfelejtettem” → Kilépés → a Chrome-ban mentett jelszóval újra be lehet lépni. A PIN a böngészőben beírt API-címeket sem védi. | R1-42, R1-43 |
+| ✅ D3 | Ha az adatmappa a nyilvános mappába kerülne (`public_html` alá), egyetlen `.htaccess` védené. A Tárhely.Eu-nál a `public_html`-en kívülre tesszük, ott ez nem gond. | R1-64, R1-65 |
 | ✅ D4 | A `deploy.env`-ben a jelszó bizonyos karakterei (`$`, `"`, `` ` ``, `\`) elrontják a feltöltést. | R1-72 |
 
 ## E) Hosszú táv
@@ -105,6 +105,21 @@ Ellenőrzés böngészőben, a teszt-adatbázissal (álló tablet méret):
 - a menüre koppintás félig kitöltött tételnél rákérdez, „Mégse” után az összeg megmarad;
 - kilépés után egy újabb szinkronhívás sem hozza létre a helyi adatbázist;
 - üres tár és a szerverével egyező verziószám mellett mind a 45 kategória visszajön.
+
+## Javítások – 4. csomag (2026-12-11)
+
+| # | Mit csinál most a program |
+|---|---|
+| D1 | A Beállításokban új „Belépett eszközök” kártya van: látszik, mely eszközök vannak belépve (név, belépés ideje, utolsó használat). Egyenként vagy egyszerre mind kiléptethetők. Jelszócserénél (`bin/felhasznalo.php`, helyben és a `--sql` kimenettel a tárhelyen is) minden eszköz kilép. |
+| D2 | Elfelejtett PIN miatti kilépés után a következő belépésnél kézzel kell beírni a jelszót: a böngésző által kitöltött jelszót az app nem fogadja el. Az adat-API-k (mentés, szinkron, CSV, eszközlista, fiók) a böngésző címsorába beírva nem adnak ki adatot, csak az app kérésére. |
+| D3 | Ha az adatmappa a webgyökéren belülre kerülne, a program magától létrehozza a tiltó `.htaccess`-t (Apache 2.2 és 2.4 formában) és egy üres `index.html`-t, a Rendszerállapot pedig figyelmeztet. A PHP-figyelmeztetések nem kerülnek a válaszba (`display_errors` ki), és az open_basedir-korlátozás sem rontja el a válaszokat. |
+
+Ami megmarad: ha a jelszó el van mentve a Chrome-ban, a böngésző adatainak törlése után azzal a PIN megkerülhető. Ezt programból nem lehet teljesen kizárni. A PIN-zár kártyája ezért azt tanácsolja, hogy ne mentsd el a jelszót, és legyen képernyőzár a tableten. Elveszett tabletnél az eszközlistából vagy jelszócserével kiléptethető.
+
+Ellenőrzés: 64 automata teszt fut (17 szerveroldali). Böngészőben, a teszt-adatbázissal:
+- az eszközlista megjelenik, és a második eszköz kiléptethető;
+- elfelejtett PIN után a belépőképernyő figyelmeztet, és a kézzel beírt jelszóval be lehet lépni;
+- a böngészőbe beírt `api/mentes.php` 403-as választ ad.
 
 ## Függelék: a teljes technikai lista (angolul, fejlesztéshez)
 

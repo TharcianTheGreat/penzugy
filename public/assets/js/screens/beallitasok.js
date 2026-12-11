@@ -108,6 +108,66 @@ function IgenNem({ cim, ok }) {
   return html`<${Sor} cim=${cim} ertek=${ok ? 'igen' : 'nem'} allapot=${ok ? 'ok' : 'hiba'} />`;
 }
 
+/** D1: a fiókba belépett eszközök; egy elveszett tablet innen kiléptethető. */
+function EszkozokKartya({ offline }) {
+  const [lista, setLista] = useState(null);
+  const [hiba, setHiba] = useState('');
+  const [fut, setFut] = useState(false);
+
+  async function betoltes() {
+    const { allapot, adat } = await api('eszkozok.php');
+    if (allapot === 200) {
+      setLista(adat.eszkozok);
+      setHiba('');
+    } else {
+      setLista(null);
+      setHiba(adat?.hiba ?? 'Az eszközlista nem érhető el (ehhez internet kell).');
+    }
+  }
+  useEffect(() => { betoltes(); }, [offline]);
+
+  async function kileptetes(adat, kerdes) {
+    if (!confirm(kerdes)) return;
+    setFut(true);
+    const v = await api('eszkozok.php', { metodus: 'POST', adat });
+    setFut(false);
+    if (v.allapot !== 200) setHiba(v.adat?.hiba ?? 'A kiléptetés nem sikerült.');
+    await betoltes();
+  }
+
+  const masok = (lista ?? []).filter((e) => !e.ez);
+  return html`
+    <section class="kartya">
+      <h2>Belépett eszközök</h2>
+      <p class="halvany">
+        Ha egy eszköz elveszett vagy már nem használod, itt kiléptetheted. A következő kérésénél kilép, és csak
+        e-mail-címmel és jelszóval léphet be újra.
+      </p>
+      ${lista &&
+      html`<ul class="adatlista">
+        ${lista.map((e) => html`
+          <li class="adatsor">
+            <span>
+              ${e.nev}${e.ez ? html` <strong>(ez az eszköz)</strong>` : ''}
+              <br /><small class="halvany">belépett: ${idoSzoveg(e.letrehozva)} · utoljára aktív: ${idoSzoveg(e.utolso_hasznalat)}</small>
+            </span>
+            ${!e.ez &&
+            html`<button type="button" class="gomb kicsi veszely" disabled=${fut}
+              onClick=${() => kileptetes({ id: e.id }, `Kilépteted ezt az eszközt: ${e.nev}?`)}>Kiléptetés</button>`}
+          </li>`)}
+      </ul>`}
+      ${masok.length > 1 &&
+      html`<div class="gombsor">
+        <button type="button" class="gomb veszely" disabled=${fut}
+          onClick=${() => kileptetes({ mindenMas: true }, `Kiléptetsz minden más eszközt (${masok.length} db)?`)}>
+          Minden más eszköz kiléptetése
+        </button>
+      </div>`}
+      <p class="hiba uzenet" role="alert">${hiba}</p>
+    </section>
+  `;
+}
+
 function Rendszerallapot() {
   const [szerver, setSzerver] = useState(null);
   const [verzio, setVerzio] = useState(null);
@@ -161,6 +221,8 @@ function Rendszerallapot() {
             ertek=${a.https ? 'igen' : HELYI_GEP ? 'nem (helyben nem kell)' : 'nem'}
             allapot=${a.https ? 'ok' : HELYI_GEP ? 'figy' : 'hiba'}
           />
+          ${a.adatmappa_webgyokerben &&
+          html`<${Sor} cim="Adatmappa" ertek="a webgyökéren belül van (csak a .htaccess védi; ha lehet, tedd kívülre)" allapot="figy" />`}
           <${Sor}
             cim="Óraeltérés a szerverhez képest"
             ertek=${Math.round((Date.parse(a.szerver_ido_utc) - Date.now()) / 1000) + ' mp'}
@@ -199,6 +261,7 @@ export function BeallitasokKepernyo({ email, offline, onKilepes }) {
           <p class="hiba uzenet" role="alert">${uzenet}</p>
         </section>
         <${SzinkronKartya} />
+        <${EszkozokKartya} offline=${offline} />
         <${MentesKartya} />
         <${PinKartya} />
         <div class="szeles"><${Rendszerallapot} /></div>

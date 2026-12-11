@@ -5,6 +5,9 @@
  */
 declare(strict_types=1);
 
+// A PHP figyelmeztetése (pl. open_basedir-korlátozás) ne kerüljön a JSON-válasz elé: a naplóba megy.
+ini_set('display_errors', '0');
+
 header('X-Content-Type-Options: nosniff');
 header('Cache-Control: no-store');
 
@@ -29,7 +32,8 @@ function config_utvonal(): ?string
         __DIR__ . '/../penzugy_adat/config.php',
     ];
     foreach ($jeloltek as $fajl) {
-        if (is_file($fajl)) {
+        // A @ azért kell, mert open_basedir-korlátozásnál a webgyökéren kívüli útvonal figyelmeztetést adna.
+        if (@is_file($fajl)) {
             return realpath($fajl) ?: $fajl;
         }
     }
@@ -52,11 +56,50 @@ function config(): array
 /** A webgyökéren kívüli adatmappa (config.php, csatolmanyok/, mentesek/). */
 function adat_mappa(): string
 {
+    static $mappa = null;
+    if ($mappa !== null) {
+        return $mappa;
+    }
     $utvonal = config_utvonal();
     if ($utvonal === null) {
         throw new RuntimeException('Hiányzik a config.php');
     }
-    return dirname($utvonal);
+    $mappa = dirname($utvonal);
+    if (adat_mappa_webgyokerben($mappa)) {
+        mappa_vedelme($mappa);
+    }
+    return $mappa;
+}
+
+/** Igaz, ha az adatmappa a webgyökéren belül van (ott csak a .htaccess védi). */
+function adat_mappa_webgyokerben(?string $mappa = null): bool
+{
+    $gyoker = realpath((string) ($_SERVER['DOCUMENT_ROOT'] ?? ''));
+    $mappa = realpath($mappa ?? adat_mappa());
+    if ($gyoker === false || $gyoker === '' || $mappa === false) {
+        return false;
+    }
+    return $mappa === $gyoker || str_starts_with($mappa . DIRECTORY_SEPARATOR, rtrim($gyoker, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR);
+}
+
+/**
+ * Webgyökéren belüli adatmappánál minden hozzáférést tiltó .htaccess és egy üres index.html,
+ * akkor is, ha a feltöltésből kimaradt (pl. az FTP-program nem viszi a ponttal kezdődő fájlokat).
+ */
+function mappa_vedelme(string $mappa): void
+{
+    $htaccess = $mappa . '/.htaccess';
+    if (!is_file($htaccess)) {
+        @file_put_contents(
+            $htaccess,
+            "# A program hozta létre: az adatmappából semmi nem tölthető le.\n"
+            . "<IfModule mod_authz_core.c>\n  Require all denied\n</IfModule>\n"
+            . "<IfModule !mod_authz_core.c>\n  Deny from all\n</IfModule>\n"
+        );
+    }
+    if (!is_file($mappa . '/index.html')) {
+        @file_put_contents($mappa . '/index.html', '');
+    }
 }
 
 function db(): PDO
@@ -128,6 +171,10 @@ function metodus(string ...$engedett): string
     }
     if ($m !== 'GET' && $m !== 'HEAD') {
         csrf_ellenorzes();
+    } elseif (($_SERVER['HTTP_X_REQUESTED_WITH'] ?? '') !== 'penzugy') {
+        // A böngésző címsorába beírt API-cím (pl. a PIN-nel zárt tableten) ne adjon ki adatot:
+        // ezt a fejlécet csak az app küldi.
+        hiba('Ez az adat csak az appból kérhető le.', 403);
     }
     return $m;
 }

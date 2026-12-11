@@ -52,4 +52,5 @@ json_valasz([
     'adatbazis' => $adatbazis,
     'mentesek' => $mentesek,
     'gzip' => function_exists('gzencode'),
+    'adatmappa_webgyokerben' => config_utvonal() !== null && adat_mappa_webgyokerben(),
 ]);

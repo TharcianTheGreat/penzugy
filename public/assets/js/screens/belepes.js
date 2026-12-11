@@ -1,6 +1,19 @@
 import { useState } from 'preact/hooks';
 import { html } from '../html.js';
 import { alapEszkozNev, belepes } from '../fiok.js';
+import { helyiIr, helyiOlvas } from '../helyi.js';
+
+/** Igaz, ha a mezőt a böngésző töltötte ki (mentett jelszóból), és azóta nem írtak bele. */
+function automatikusanKitoltott(mezo) {
+  for (const valaszto of [':autofill', ':-webkit-autofill']) {
+    try {
+      if (mezo?.matches(valaszto)) return true;
+    } catch {
+      // a böngésző nem ismeri ezt a választót
+    }
+  }
+  return false;
+}
 
 export function BelepesKepernyo({ onBelepve, hibauzenet }) {
   const [email, setEmail] = useState('');
@@ -8,15 +21,21 @@ export function BelepesKepernyo({ onBelepve, hibauzenet }) {
   const [eszkoz, setEszkoz] = useState(alapEszkozNev);
   const [uzenet, setUzenet] = useState('');
   const [kuldes, setKuldes] = useState(false);
+  const kezziJelszo = Boolean(helyiOlvas('kezziJelszo', false));
 
   async function bekuldes(e) {
     e.preventDefault();
     setUzenet('');
+    if (kezziJelszo && automatikusanKitoltott(e.currentTarget.querySelector('input[type=password]'))) {
+      setUzenet('Az elfelejtett PIN-kód után a jelszót kézzel kell beírni, a mentett jelszó nem használható.');
+      return;
+    }
     setKuldes(true);
     const eredmeny = await belepes(email, jelszo, eszkoz);
     setKuldes(false);
     if (eredmeny.ok) {
       setJelszo('');
+      helyiIr('kezziJelszo', null);
       onBelepve(eredmeny.email);
     } else {
       setUzenet(eredmeny.uzenet);
@@ -29,6 +48,8 @@ export function BelepesKepernyo({ onBelepve, hibauzenet }) {
         <img src="assets/icons/ikon.svg" alt="" width="64" height="64" />
         <h1>Pénzügyi kezelő</h1>
         ${hibauzenet && html`<p class="hiba">${hibauzenet}</p>`}
+        ${kezziJelszo &&
+        html`<p class="figyelmeztetes">Az elfelejtett PIN-kód miatt most a jelszót kézzel kell beírnod.</p>`}
         <label class="mezo">
           <span>E-mail-cím</span>
           <input type="email" autocomplete="username" required value=${email}
@@ -36,7 +57,7 @@ export function BelepesKepernyo({ onBelepve, hibauzenet }) {
         </label>
         <label class="mezo">
           <span>Jelszó</span>
-          <input type="password" autocomplete="current-password" required value=${jelszo}
+          <input type="password" autocomplete=${kezziJelszo ? 'off' : 'current-password'} required value=${jelszo}
             onInput=${(e) => setJelszo(e.currentTarget.value)} />
         </label>
         <label class="mezo">

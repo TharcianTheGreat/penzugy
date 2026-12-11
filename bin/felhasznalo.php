@@ -1,6 +1,7 @@
 <?php
 /**
  * Felhasználó létrehozása vagy jelszavának cseréje. A jelszót bekéri, nem a parancssorban kapja.
+ * Jelszócserénél minden eszköz kilép (pl. egy elveszett tablet is), újra be kell lépni.
  *
  *   php bin/felhasznalo.php email@cim.hu          a helyi adatbázisba írja
  *   php bin/felhasznalo.php email@cim.hu --sql    csak kiír egy SQL-utasítást, amit a tárhely
@@ -63,6 +64,9 @@ if ($csak_sql) {
     echo 'INSERT INTO felhasznalo (id, email, jelszo_hash) VALUES ('
         . $q($id) . ', ' . $q($email) . ', ' . $q($hash)
         . ') ON DUPLICATE KEY UPDATE jelszo_hash = VALUES(jelszo_hash);' . PHP_EOL;
+    // Jelszócserénél minden eddigi belépés érvénytelen lesz (új fióknál nincs mit visszavonni).
+    echo 'UPDATE eszkoz_token SET visszavonva = 1 WHERE felhasznalo_id = '
+        . '(SELECT id FROM felhasznalo WHERE email = ' . $q($email) . ');' . PHP_EOL;
     exit(0);
 }
 
@@ -72,4 +76,13 @@ $st = db()->prepare(
 );
 $st->execute([$id, $email, $hash]);
 // MariaDB/MySQL: 1 = új sor, 2 = meglévő sor módosult.
-echo ($st->rowCount() === 1 ? 'Létrehozva: ' : 'Jelszó frissítve: ') . $email . PHP_EOL;
+if ($st->rowCount() === 1) {
+    echo 'Létrehozva: ' . $email . PHP_EOL;
+    exit(0);
+}
+$v = db()->prepare(
+    'UPDATE eszkoz_token SET visszavonva = 1
+      WHERE visszavonva = 0 AND felhasznalo_id = (SELECT id FROM felhasznalo WHERE email = ?)'
+);
+$v->execute([$email]);
+echo 'Jelszó frissítve: ' . $email . ' (' . $v->rowCount() . ' eszköz kiléptetve, mindenhol újra be kell lépni)' . PHP_EOL;

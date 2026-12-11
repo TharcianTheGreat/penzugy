@@ -189,7 +189,9 @@ A `deploy.sh` feltöltés előtt lefuttatja a teszteket (és a PHP-fájlok szint
 php bin/felhasznalo.php sajat@email.hu --sql
 ```
 
-A kiírt `INSERT` utasítást szintén phpMyAdminban futtasd le.
+A kiírt két utasítást (`INSERT` és `UPDATE`) szintén phpMyAdminban futtasd le. Ugyanígy cserélhetsz jelszót is: ilyenkor minden eszköz kilép, és mindenhol újra be kell lépni.
+
+**Elveszett vagy ellopott tablet:** egy másik eszközön lépj be, és a Beállítások / Belépett eszközök résznél léptesd ki. Ha nincs másik eszközöd, cserélj jelszót a fenti módon: az minden eszközt kiléptet.
 
 ## Kész, ha
 

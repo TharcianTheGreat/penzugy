@@ -2,10 +2,11 @@
 // Ha nincs adat-teszt/config.php, kimaradnak (beállítás: FEJLESZTES.md, „Szerveroldali tesztek”).
 import { after, before, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, readdirSync, unlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, unlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { execFileSync } from 'node:child_process';
 import {
-  ADAT_MAPPA, Kliens, VAN_TESZT_DB, alaphelyzet, bolt, cimke, ido, kategoria, phpSzkript, sql, szerverInditasa, tarca,
+  ADAT_MAPPA, CONFIG, GYOKER, Kliens, VAN_TESZT_DB, alaphelyzet, bolt, cimke, ido, kategoria, phpSzkript, sql, szerverInditasa, tarca,
   tranzakcio, uuid,
 } from './segito.mjs';
 
@@ -289,5 +290,76 @@ describe('API', { skip: VAN_TESZT_DB ? false : 'nincs adat-teszt/config.php' }, 
     assert.equal(csv.allapot, 200);
     assert.match(csv.szoveg, /marad/);
     assert.doesNotMatch(csv.szoveg, /torlendo/);
+  });
+  test('D2: a böngészőbe beírt API-cím (az app fejléce nélkül) nem ad ki adatot', async () => {
+    const k = await ujEszkoz();
+    for (const utvonal of ['mentes.php', 'szinkron.php?ota_verzio=0', 'export.php', 'en.php', 'eszkozok.php']) {
+      const v = await fetch(`${szerver.alap}/api/${utvonal}`, { headers: { Cookie: k.suti } });
+      assert.equal(v.status, 403, utvonal);
+      assert.match(await v.text(), /csak az appból/);
+    }
+    // Az app fejlécével megy.
+    assert.equal((await k.keres('mentes.php')).allapot, 200);
+  });
+
+  test('D1: eszközlista, egy eszköz és minden más eszköz kiléptetése', async () => {
+    const tablet = await ujEszkoz();
+    const telefon = await ujEszkoz({ alaphelyzetbe: false });
+    const gep = await ujEszkoz({ alaphelyzetbe: false });
+    const lista = (await tablet.keres('eszkozok.php')).adat.eszkozok;
+    assert.equal(lista.length, 3);
+    assert.equal(lista.filter((e) => e.ez).length, 1);
+
+    // A saját eszköz nem léptethető ki innen (arra a Kilépés gomb való).
+    const sajat = lista.find((e) => e.ez);
+    assert.equal((await tablet.keres('eszkozok.php', { metodus: 'POST', adat: { id: sajat.id } })).allapot, 400);
+
+    const telefonId = (await telefon.keres('eszkozok.php')).adat.eszkozok.find((e) => e.ez).id;
+    const v = await tablet.keres('eszkozok.php', { metodus: 'POST', adat: { id: telefonId } });
+    assert.equal(v.adat.kileptetve, 1);
+    assert.equal((await telefon.keres('en.php')).allapot, 401);
+    assert.equal((await gep.keres('en.php')).allapot, 200);
+
+    const v2 = await tablet.keres('eszkozok.php', { metodus: 'POST', adat: { mindenMas: true } });
+    assert.equal(v2.adat.kileptetve, 1);
+    assert.equal((await gep.keres('en.php')).allapot, 401);
+    assert.equal((await tablet.keres('en.php')).allapot, 200);
+  });
+
+  test('D1: jelszócsere után minden eszköz kilép', async () => {
+    const tablet = await ujEszkoz();
+    const ujJelszo = 'uj-teszt-jelszo-456';
+    const ki = execFileSync('php', [path.join(GYOKER, 'bin/felhasznalo.php'), fiok.email], {
+      env: { ...process.env, PENZUGY_CONFIG: CONFIG },
+      input: `${ujJelszo}\n${ujJelszo}\n`,
+    }).toString();
+    assert.match(ki, /1 eszköz kiléptetve/);
+    assert.equal((await tablet.keres('en.php')).allapot, 401);
+    const ujra = new Kliens(szerver.alap);
+    await ujra.belepes({ email: fiok.email, jelszo: ujJelszo });
+    assert.equal((await ujra.keres('en.php')).allapot, 200);
+    fiok = alaphelyzet(); // a többi teszt az eredeti jelszóval lép be
+  });
+
+  test('D3: webgyökéren belüli adatmappánál a program létrehozza a tiltó .htaccess-t', () => {
+    const htaccess = path.join(ADAT_MAPPA, '.htaccess');
+    const index = path.join(ADAT_MAPPA, 'index.html');
+    // Csak a teszt által létrehozott fájlokat töröljük a végén.
+    const torlendo = [htaccess, index].filter((f) => !existsSync(f));
+    try {
+      const e = phpSzkript('tests/api/webgyoker.php');
+      assert.equal(e.webgyokerben, true);
+      assert.match(e.htaccess, /Require all denied/);
+      assert.match(e.htaccess, /Deny from all/);
+      assert.equal(e.index, true);
+    } finally {
+      for (const f of torlendo) {
+        try {
+          unlinkSync(f);
+        } catch {
+          // nem jött létre
+        }
+      }
+    }
   });
 });
