@@ -37,9 +37,11 @@ $ig = datum_param('ig') ?? '9999-12-31';
 
 // Névtárak a hivatkozásokhoz (a törölt törzsadatok neve is kell a régi tételekhez).
 $nevek = [];
-foreach (['tarca', 'bolt', 'cimke'] as $t) {
+foreach (['tarca', 'bolt'] as $t) {
     $nevek[$t] = $pdo->query("SELECT id, nev FROM `$t`")->fetchAll(PDO::FETCH_KEY_PAIR);
 }
+// A törölt címke a tételekről is lekerült, ezért a CSV-ben sem szerepel.
+$nevek['cimke'] = $pdo->query('SELECT id, nev FROM cimke WHERE torolve = 0')->fetchAll(PDO::FETCH_KEY_PAIR);
 $kategoriak = [];
 foreach ($pdo->query('SELECT id, nev, szulo_id FROM kategoria') as $k) {
     $kategoriak[$k['id']] = $k;
@@ -70,7 +72,9 @@ foreach (array_chunk(array_column($tranzakciok, 'id'), 500) as $idk) {
     );
     $q->execute($idk);
     foreach ($q as $c) {
-        $cimkek[$c['tetel_id']][] = $nevek['cimke'][$c['cimke_id']] ?? '?';
+        if (isset($nevek['cimke'][$c['cimke_id']])) {
+            $cimkek[$c['tetel_id']][] = $nevek['cimke'][$c['cimke_id']];
+        }
     }
 }
 

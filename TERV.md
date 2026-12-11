@@ -88,7 +88,7 @@ Módosításkor a szerver az egység gyereksorait törli, és a beküldött list
 3. **A szerver minden elfogadott változáshoz egy folyamatosan növekvő verziószámot ad** (`szerver_verzio`). A tablet azt jegyzi meg, melyik verzióig kapta meg a változásokat, és legközelebb csak az annál újabbakat kéri le. A kliens órája így nem számít: a később feltöltött offline tételt is minden eszköz megkapja.
 4. Ha van internet, a kimenő sor feltöltődik, és a szerver ugyanabban a válaszban visszaküldi a tablet utolsó ismert verziója óta máshol történt változásokat.
 5. Törlés helyett „törölve” jelölés kerül a rekordra, hogy a törlés is szinkronizálható legyen.
-6. Ütközésnél (ugyanazt a rekordot két helyen módosították) a kliens által beállított `modositva` időbélyeg dönt: a későbbi módosítás nyer. A `modositva` csak erre való, a letöltés sorrendjét nem befolyásolja.
+6. Ütközésnél (ugyanazt a rekordot két helyen módosították) a kliens által beállított `modositva` időbélyeg dönt: a későbbi módosítás nyer. A `modositva` csak erre való, a letöltés sorrendjét nem befolyásolja. A tablet a szinkronnál mért óraeltéréssel korrigálja (30 mp felett), és egy rekord új ideje mindig legalább 1 ms-mal későbbi az előzőnél. A szerver a 2 percnél jobban a jövőbe mutató időbélyeget a saját idejére cseréli, és a már eltárolt jövőbeli idő nem nyerhet.
 7. A blokkfotók külön fotósorban várnak (Blobként az IndexedDB-ben), és csak akkor töltődnek fel, ha a hozzájuk tartozó tranzakciót a szerver már elfogadta.
 8. Első indításkor az app meghívja a `navigator.storage.persist()` függvényt, hogy a Chrome helyhiány esetén se törölje a helyi adattárat a még fel nem töltött tételekkel együtt.
 9. A szerver minden beküldött változásra egyenként válaszol:

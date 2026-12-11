@@ -76,3 +76,14 @@ test('api(): időkorlát után „offline” (lassú hálózat indításkor)', a
     globalThis.fetch = eredeti;
   }
 });
+
+import { kovetkezoModositas } from '../public/assets/js/logic/kimeno.js';
+
+test('B6: a módosítási idő a rekord előző idejénél mindig későbbi', () => {
+  const most = Date.parse('2026-12-11T10:00:00.000Z');
+  assert.equal(kovetkezoModositas(null, most), '2026-12-11T10:00:00.000Z');
+  // Az előző mentés egy siető órával történt (3 perccel „később”): az új idő ennél is később legyen.
+  assert.equal(kovetkezoModositas('2026-12-11T10:01:00.000Z', most), '2026-12-11T10:01:00.001Z');
+  // A nagyon jövőbeli előző időt (pl. egy évvel előre állított óra) nem követi.
+  assert.equal(kovetkezoModositas('2027-12-11T10:00:00.000Z', most), '2026-12-11T10:00:00.000Z');
+});

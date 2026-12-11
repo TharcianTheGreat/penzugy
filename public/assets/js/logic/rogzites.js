@@ -103,8 +103,12 @@ export function tranzakcioRekord(a, most = new Date()) {
   };
 }
 
-/** Meglévő tranzakcióból szerkeszthető űrlapállapot. */
-export function allapotRekordbol(t) {
+/**
+ * Meglévő tranzakcióból szerkeszthető űrlapállapot. Ha meg van adva az élő címkék azonosítóinak
+ * halmaza, a törölt címkék lekerülnek a sorokról (mentéskor így a tételről is).
+ */
+export function allapotRekordbol(t, eloCimkek = null) {
+  const cimkeSzuro = (c) => !eloCimkek || eloCimkek.has(c);
   return {
     id: t.id,
     tipus: t.tipus,
@@ -115,7 +119,7 @@ export function allapotRekordbol(t) {
     letrehozva: t.letrehozva,
     tetelek: [...t.tetelek]
       .sort((a, b) => a.sorrend - b.sorrend)
-      .map((s) => ({ id: s.id, kategoria_id: s.kategoria_id, osszeg: s.osszeg, cimkek: [...(s.cimkek ?? [])], alapbol: false })),
+      .map((s) => ({ id: s.id, kategoria_id: s.kategoria_id, osszeg: s.osszeg, cimkek: (s.cimkek ?? []).filter(cimkeSzuro), alapbol: false })),
     // A fizetési soroknak nincs tárolt sorrendje: a legnagyobb kerül előre, az lesz a maradék sor.
     fizetesek: [...t.fizetesek]
       .sort((a, b) => b.osszeg - a.osszeg)

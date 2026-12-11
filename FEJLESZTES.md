@@ -147,7 +147,7 @@ Böngészős próba a teszt-adatbázissal (másik porton, így a 8000-es port he
 PENZUGY_CONFIG="$PWD/adat-teszt/config.php" php -S 127.0.0.1:8001 -t public
 ```
 
-A teszt-adatbázis belépési adatait a `tests/api/alaphelyzet.php` hozza létre.
+A böngészőben a `http://127.0.0.1:8001` címet nyisd meg, ne a `localhost:8001`-et. A belépési süti a portszámtól függetlenül közös minden `localhost` címen, ezért a tesztfiókos belépés kiléptetne a 8000-es (valódi) appból. A `127.0.0.1` a böngésző szemében másik cím, így a két belépés nem zavarja egymást. A teszt-adatbázis belépési adatait a `tests/api/alaphelyzet.php` hozza létre.
 
 ### Adatbázis-frissítés
 

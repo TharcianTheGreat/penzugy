@@ -60,7 +60,9 @@ function kezdoAllapot(tipus, { tranzakciok, tarcak }) {
 
 function RogzitoUrlap({ meglevo, kezdoTipus, adatok }) {
   const { kategoriak, tarcak, boltok, cimkek, tranzakciok } = adatok;
-  const [a, setA] = useState(() => (meglevo ? allapotRekordbol(meglevo) : kezdoAllapot(kezdoTipus, adatok)));
+  const [a, setA] = useState(() =>
+    meglevo ? allapotRekordbol(meglevo, new Set(cimkek.map((c) => c.id))) : kezdoAllapot(kezdoTipus, adatok)
+  );
   const [aktiv, setAktiv] = useState(meglevo ? null : { mezo: 'vegosszeg' });
   const [nyitottKat, setNyitottKat] = useState(null);
   const [nyitottCimke, setNyitottCimke] = useState(null);
@@ -116,12 +118,15 @@ function RogzitoUrlap({ meglevo, kezdoTipus, adatok }) {
   function boltValasztas(bolt) {
     modosit((e) => {
       const kov = { ...e, bolt_id: bolt?.id ?? null };
-      const kat = kategoriak.find((k) => k.id === bolt?.alap_kategoria_id && !k.torolve && k.tipus === e.tipus);
+      // Archivált (vagy archivált főkategória alatti) kategóriát és archivált tárcát nem tölt ki magától.
+      const hasznalhato = (k) => k && !k.torolve && !k.archivalt;
+      const kat = kategoriak.find((k) => k.id === bolt?.alap_kategoria_id && hasznalhato(k) && k.tipus === e.tipus
+        && (!k.szulo_id || hasznalhato(kategoriak.find((s) => s.id === k.szulo_id))));
       const elso = e.tetelek[0];
       if (kat && (elso.alapbol || !elso.kategoria_id)) {
         kov.tetelek = [{ ...elso, kategoria_id: kat.id, alapbol: true }, ...e.tetelek.slice(1)];
       }
-      const tarca = tarcak.find((t) => t.id === bolt?.alap_tarca_id && !t.torolve);
+      const tarca = tarcak.find((t) => t.id === bolt?.alap_tarca_id && !t.torolve && !t.archivalt);
       const elsoFiz = e.fizetesek[0];
       if (tarca && (elsoFiz.alapbol || !elsoFiz.tarca_id)) {
         kov.fizetesek = [{ ...elsoFiz, tarca_id: tarca.id, alapbol: true }, ...e.fizetesek.slice(1)];

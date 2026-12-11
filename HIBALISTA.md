@@ -18,17 +18,17 @@ Az R1-… számok a lap alján lévő technikai függelékre mutatnak.
 | ✅ A8 | Ha a szerver nem rendes választ ad (pl. nyilvános wifi bejelentkező oldala), az app sikernek veszi: a fotó feltöltés nélkül törlődik a sorból, a szinkron összezavarodik. | Nyilvános wifi | R1-16 |
 | ✅ A9 | Az „Elutasított változások eldobása” offline megnyomva kiüríti az egész helyi adatot, amíg nincs net. | Offline | R1-10, R1-11 |
 
-## B) Rossz szám vagy félrevezető kijelzés
+## B) Rossz szám vagy félrevezető kijelzés — ✅ mind javítva (2. javítási csomag)
 
 | # | Mi a hiba | Hivatkozás |
 |---|---|---|
-| B1 | A bolt alapértelmezett tárcája akkor is kitöltődik, ha azt a tárcát már archiváltad, így a kiadás a régi tárcára megy. | R1-27 |
-| B2 | Tárcacsoport nézetben a „Tételek megnyitása” más tételeket és összeget mutat, mint az áttekintő. | R1-20 |
-| B3 | A lista szűrőjében bent maradhat egy nem látható kategóriaválasztás, ezért üres vagy hiányos a lista. | R1-22 |
-| B4 | Törölt címke továbbra is látszik a tételeken, a keresésben és a CSV-ben, és szerkesztéskor nem vehető le. | R1-21 |
-| B5 | Törzsadatoknál a Mentés dupla koppintása két tárcát (két nyitóegyenleget) hoz létre. | R1-60 |
-| B6 | Ha egy eszköz órája siet, az onnan mentett tételeket később a helyes órájú eszköz nem tudja módosítani: a javítás szó nélkül visszaáll. | R1-47, R1-48 |
-| B7 | A lista napi összesítője a 150 tételes lapozás határán csak részösszeg. Éjfél után a nyitva hagyott app a tegnapi napot tekinti mainak. | R1-25, R1-50 |
+| ✅ B1 | A bolt alapértelmezett tárcája akkor is kitöltődik, ha azt a tárcát már archiváltad, így a kiadás a régi tárcára megy. | R1-27 |
+| ✅ B2 | Tárcacsoport nézetben a „Tételek megnyitása” más tételeket és összeget mutat, mint az áttekintő. | R1-20 |
+| ✅ B3 | A lista szűrőjében bent maradhat egy nem látható kategóriaválasztás, ezért üres vagy hiányos a lista. | R1-22 |
+| ✅ B4 | Törölt címke továbbra is látszik a tételeken, a keresésben és a CSV-ben, és szerkesztéskor nem vehető le. | R1-21 |
+| ✅ B5 | Törzsadatoknál a Mentés dupla koppintása két tárcát (két nyitóegyenleget) hoz létre. | R1-60 |
+| ✅ B6 | Ha egy eszköz órája siet, az onnan mentett tételeket később a helyes órájú eszköz nem tudja módosítani: a javítás szó nélkül visszaáll. | R1-47, R1-48 |
+| ✅ B7 | A lista napi összesítője a 150 tételes lapozás határán csak részösszeg. Éjfél után a nyitva hagyott app a tegnapi napot tekinti mainak. | R1-25, R1-50 |
 
 ## C) Kezelési hibák a tableten
 
@@ -78,6 +78,20 @@ Ellenőrzés: 50 automata teszt fut, ebből 11 szerveroldali, külön teszt-adat
 - a fotó a közvetlenül utána nyomott Mentéssel is megmarad.
 
 Fontos: az új `sql/003_adatbazis_azonosito.sql` fájlt minden adatbázison le kell futtatni (helyben: `php bin/migral.php`, a tárhelyen phpMyAdminban). Enélkül a szinkron „frissítésre vár” hibát ad.
+
+## Javítások – 2. csomag (2026-12-11)
+
+| # | Mit csinál most a program |
+|---|---|
+| B1 | A bolt kiválasztásakor az archivált alaptárcát és alapkategóriát nem tölti ki (az archivált főkategória alatti alkategóriát sem). Ilyenkor a megszokott alaptárca marad. |
+| B2 | Az áttekintő tárcacsoportos nézetéből a „Tételek megnyitása” a csoport tárcáit is átadja, és a lista ugyanúgy arányosan számol, mint a kártya. A lista ezt egy megjegyzésben jelzi, és a szűrőpanelen egy koppintással kikapcsolható. |
+| B3 | Ha egy főkategóriát kiveszel a szűrőből, az alkategóriái is kikerülnek. Típusváltáskor a másik típus kategóriái törlődnek. Ami mégis szűr, de a panelen nem látszik (pl. archivált kategória, törölt címke), az a panel tetején törölhető chipként jelenik meg. |
+| B4 | A törölt címke nem látszik a tételeken, a részleteknél, a keresésben és a CSV-ben. A tétel szerkesztésekor lekerül róla, így mentéskor a szerverről is. |
+| B5 | A törzsadat-űrlapok Mentés gombja mentés közben tiltott („Mentés…”). Az új rekord már az űrlap megnyitásakor azonosítót kap, így egy dupla koppintás sem hoz létre két tárcát. |
+| B6 | A tablet a szinkronnál mért óraeltéréssel korrigál (30 mp felett). Egy rekord új módosítási ideje mindig későbbi az előzőnél. A szerver a 2 percnél jobban a jövőbe mutató időbélyeget a saját idejére cseréli, és egy korábban így eltárolt jövőbeli idő sem akadályozza meg a javítást. |
+| B7 | A lista napi összege a 150 tételes lapozás határán is a teljes napot mutatja. Az áttekintő és a lista éjfélkor (és az app előtérbe kerülésekor) átvált a következő napra. Hónapváltáskor a havi nézet is továbblép, ha éppen az aktuális hónapot mutatta. |
+
+Ellenőrzés: 60 automata teszt fut (13 szerveroldali). Böngészőben a teszt-adatbázissal kipróbáltam a B1–B5-öt. A dupla mentés tesztjében három gyors kattintásra is egy tárca jött létre. A csoportnézetben a kártya és a lista is 5 000 Ft-ot mutatott.
 
 ## Függelék: a teljes technikai lista (angolul, fejlesztéshez)
 

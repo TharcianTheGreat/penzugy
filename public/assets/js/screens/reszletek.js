@@ -56,7 +56,7 @@ export function TetelReszletek({ id }) {
         <ul class="adatlista">
           ${sorok.map((s) => {
             const k = kategoriak.find((x) => x.id === s.kategoria_id);
-            const nevek = (s.cimkek ?? []).map((c) => cimkek.find((x) => x.id === c)?.nev).filter(Boolean);
+            const nevek = (s.cimkek ?? []).map((c) => cimkek.find((x) => x.id === c && !x.torolve)?.nev).filter(Boolean);
             return html`<li class="adatsor">
               <span class="reszlet-sor">
                 <span class="rogz-ikon">${k ? kategoriaIkon(k, kategoriak) : '❓'}</span>

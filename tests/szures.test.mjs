@@ -133,3 +133,63 @@ test('jelvény és napi csoportosítás', () => {
   assert.equal(napok[0].napiOsszeg, -18450);
   assert.equal(napok.find((n) => n.datum === '2026-11-05').napiOsszeg, 0, 'az átvezetés nem számít a napi összegbe');
 });
+
+// --- B csoport (2026-12-11) -----------------------------------------------------------------
+import {
+  kategoriaSzuroValtas, rejtettValasztasok, tipusSzuroValtas,
+} from '../public/assets/js/logic/szures.js';
+
+test('B7: a lapozás határán kettévágott nap összege a teljes napé', () => {
+  const sok = Array.from({ length: 151 }, (_, i) =>
+    tr('s' + i, '2026-11-20', 'kiadas', 100, [{ kategoria_id: 'elel', osszeg: 100, cimkek: [] }], [{ tarca_id: 'kp', osszeg: 100 }]));
+  const { talalatok } = szures({ tranzakciok: sok, kategoriak, cimkek, tarcak, boltok }, alapSzuro(), MA);
+  const napok = naponkent(talalatok, 150);
+  assert.equal(napok.length, 1);
+  assert.equal(napok[0].talalatok.length, 150);
+  assert.equal(napok[0].napiOsszeg, -15100);
+});
+
+test('B7: a limit utáni napok nem jelennek meg', () => {
+  const { talalatok } = szures({ tranzakciok, kategoriak, cimkek, tarcak, boltok }, { ...alapSzuro(), idoszak: 'mind' }, MA);
+  const napok = naponkent(talalatok, 1);
+  assert.equal(napok.length, 1);
+  assert.equal(napok[0].talalatok.length, 1);
+});
+
+test('B3: főkategória kivételekor az alkategóriái is kikerülnek', () => {
+  assert.deepEqual(kategoriaSzuroValtas(['rezsi', 'aram', 'elel'], ['aram', 'elel'], kategoriak), ['elel']);
+  assert.deepEqual(kategoriaSzuroValtas(['rezsi'], ['rezsi', 'aram'], kategoriak), ['rezsi', 'aram']);
+});
+
+test('B3: típusváltáskor a másik típus kategóriái kikerülnek', () => {
+  const sz = { ...alapSzuro(), kategoriak: ['elel', 'fiz'] };
+  assert.deepEqual(tipusSzuroValtas(sz, 'bevetel', kategoriak).kategoriak, ['fiz']);
+  assert.deepEqual(tipusSzuroValtas(sz, 'kiadas', kategoriak).kategoriak, ['elel']);
+  assert.deepEqual(tipusSzuroValtas(sz, 'atvezetes', kategoriak).kategoriak, []);
+  assert.deepEqual(tipusSzuroValtas(sz, 'mind', kategoriak).kategoriak, ['elel', 'fiz']);
+});
+
+test('B3: a panelen nem látható kiválasztások listája', () => {
+  const sz = { ...alapSzuro(), kategoriak: ['elel', 'aram'], cimkek: ['torolt'] };
+  const lathato = { kategoriak: new Set(['elel', 'rezsi']), cimkek: new Set(['gy']), tarcak: new Set(), boltok: new Set() };
+  const rejtett = rejtettValasztasok(sz, lathato, { kategoriak, cimkek: [...cimkek, { id: 'torolt', nev: 'régi', torolve: true }] });
+  assert.deepEqual(rejtett.map((r) => [r.mezo, r.id, r.nev]), [['kategoriak', 'aram', 'Áram'], ['cimkek', 'torolt', '#régi']]);
+});
+
+test('B4: törölt címkével nem lehet rákeresni', () => {
+  const toroltCimkek = [{ id: 'gy', nev: 'gyerek', torolve: true }, { id: 'ny', nev: 'nyaralás' }];
+  const sz = { ...alapSzuro(), idoszak: 'mind', szoveg: 'gyerek' };
+  assert.equal(szures({ tranzakciok, kategoriak, cimkek: toroltCimkek, tarcak, boltok }, sz, MA).talalatok.length, 0);
+  assert.ok(szures({ tranzakciok, kategoriak, cimkek, tarcak, boltok }, sz, MA).talalatok.length > 0);
+});
+
+test('B2: arányos tárcarész – a lista összege egyezik az áttekintő kártyájával', () => {
+  // t1: 18 450, ebből 15 000 bankkártyával; az Élelmiszer (11 250) bankkártyás része arányosan 9 146.
+  const sz = { ...alapSzuro(), idoszak: 'ho', tipus: 'kiadas', kategoriak: ['elel'], tarcak: ['bank'], aranyos: true };
+  const { talalatok, osszesites } = szures({ tranzakciok, kategoriak, cimkek, tarcak, boltok }, sz, MA);
+  assert.deepEqual(talalatok.map((t) => t.rekord.id), ['t1']);
+  assert.equal(osszesites.kiadas, Math.round((11250 * 15000) / 18450));
+  // Arányos mód nélkül a tárca csak kiválaszt, a teljes bontássor számít.
+  const teljes = szures({ tranzakciok, kategoriak, cimkek, tarcak, boltok }, { ...sz, aranyos: false }, MA);
+  assert.equal(teljes.osszesites.kiadas, 11250);
+});

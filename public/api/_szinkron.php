@@ -18,6 +18,8 @@ final class HivatkozasHiba extends AdatHiba
 }
 
 const LAPMERET = 500;
+/** Ennyi másodperccel járhat előre egy eszköz órája, mielőtt a szerver a saját idejére cseréli. */
+const ORA_TURES_MP = 120;
 const MAX_EGESZ = 9007199254740991; // JavaScriptben ennél nagyobb egész nem pontos
 
 /** Egységenként a mezők és a szabályuk. „?” = lehet null. */
@@ -466,7 +468,28 @@ function egyseg_beolvasasa(string $tipus, mixed $adat): array
     }
     $sor['modositva'] = mezo('ido', $adat['modositva'] ?? null, 'modositva');
     $sor['torolve'] = mezo('logikai', $adat['torolve'] ?? false, 'torolve');
+    // Egy siető órájú eszköz jövőbeli időbélyege minden későbbi javítást „régebbinek” mutatna:
+    // a tűréshatáron túli jövőbeli időt a szerver mostani idejére cseréljük.
+    foreach (entitasok()[$tipus] + ['modositva' => 'ido'] as $nev => $szabaly) {
+        if ($szabaly === 'ido' && $sor[$nev] !== null && $sor[$nev] > jovo_hatar()) {
+            $sor[$nev] = szerver_most();
+        }
+    }
     return [$sor, gyerekek_normalizalasa($tipus, $adat)];
+}
+
+/** A szerver ideje MySQL DATETIME(3) formában (UTC). */
+function szerver_most(int $eltolas_mp = 0): string
+{
+    return (new DateTimeImmutable('now', new DateTimeZone('UTC')))
+        ->modify(($eltolas_mp >= 0 ? '+' : '') . $eltolas_mp . ' seconds')
+        ->format('Y-m-d H:i:s.v');
+}
+
+/** Ennél későbbi időbélyeget a szerver nem fogad el (2 perc tűrés az órák eltérésére). */
+function jovo_hatar(): string
+{
+    return szerver_most(ORA_TURES_MP);
 }
 
 /**
@@ -505,7 +528,8 @@ function valtozas_alkalmazasa(PDO $pdo, mixed $valtozas): array
         $st = $pdo->prepare("SELECT modositva FROM `$tipus` WHERE id = ? FOR UPDATE");
         $st->execute([$sor['id']]);
         $meglevo = $st->fetchColumn();
-        if ($meglevo !== false && $meglevo >= $sor['modositva']) {
+        // A korábban (e javítás előtt) eltárolt jövőbeli időbélyeg nem nyerhet: az hibás óra műve volt.
+        if ($meglevo !== false && $meglevo >= $sor['modositva'] && $meglevo <= jovo_hatar()) {
             $pdo->rollBack();
             // A szerver aktuális változata is visszamegy: lehet, hogy a kliens már túl van azon a
             // verzión, így a letöltésben nem kapná meg, és nála maradna az elutasított szerkesztés.

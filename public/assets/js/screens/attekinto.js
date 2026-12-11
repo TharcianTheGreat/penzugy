@@ -1,10 +1,10 @@
 // Áttekintő: tárcaegyenlegek a választott tárcacsoportra, havi költés kategóriánként, utolsó tételek.
-import { useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import { html } from '../html.js';
-import { useKimenoKulcsok, useTipus } from '../adat.js';
+import { useKimenoKulcsok, useMa, useTipus } from '../adat.js';
 import { helyiIr, helyiOlvas } from '../helyi.js';
 import { forint } from '../logic/penz.js';
-import { datumISO, datumSzoveg } from '../logic/rogzites.js';
+import { datumSzoveg } from '../logic/rogzites.js';
 import {
   csoportTarcai, haviKategoriank, honapEltolas, honapHatarai, honapSzoveg, tarcaEgyenlegek,
 } from '../logic/egyenleg.js';
@@ -56,8 +56,16 @@ function TarcaEgyenlegek({ tarcak, egyenlegek }) {
 // Havi költés --------------------------------------------------------------------------------
 
 function HaviKoltes({ tranzakciok, kategoriak, tarcaHalmaz, csoportNev }) {
-  const maHonap = datumISO(new Date()).slice(0, 7);
+  const maHonap = useMa().slice(0, 7);
   const [honap, setHonap] = useState(maHonap);
+  // Hónapváltáskor (éjfél után nyitva hagyott appban) az aktuális hónapot mutató nézet továbblép;
+  // ha a felhasználó egy másik hónapot nézett, az marad.
+  const elozoMaHonap = useRef(maHonap);
+  useEffect(() => {
+    if (elozoMaHonap.current === maHonap) return;
+    setHonap((h) => (h === elozoMaHonap.current ? maHonap : h));
+    elozoMaHonap.current = maHonap;
+  }, [maHonap]);
   const [tipus, setTipus] = useState('kiadas');
   const [nyitott, setNyitott] = useState(null);
 
@@ -101,7 +109,11 @@ function HaviKoltes({ tranzakciok, kategoriak, tarcaHalmaz, csoportNev }) {
             <div class="sav-reszletek">
               ${k.alok.length > 1 && html`<ul>${k.alok.map((a) => html`<li><span>${a.nev}</span><span>${forint(a.osszeg)}</span></li>`)}</ul>`}
               ${k.id !== 'ismeretlen' && html`<button type="button" class="gomb kicsi"
-                onClick=${() => listara({ idoszak: 'egyedi', tol, ig, tipus, kategoriak: [k.id] })}>Tételek megnyitása</button>`}
+                onClick=${() => listara({
+                  idoszak: 'egyedi', tol, ig, tipus, kategoriak: [k.id],
+                  // Csoportnézetben a lista is csak a csoport tárcáiból fizetett részt mutassa, mint a kártya.
+                  ...(tarcaHalmaz ? { tarcak: [...tarcaHalmaz], aranyos: true } : {}),
+                })}>Tételek megnyitása</button>`}
             </div>
           `}
         </li>
@@ -154,6 +166,7 @@ function UtolsoTetelek({ tranzakciok, kategoriak, boltok }) {
 // Képernyő ---------------------------------------------------------------------------------------
 
 export function AttekintoKepernyo() {
+  const ma = useMa();
   const tranzakciok = useTipus('tranzakcio');
   const atvezetesek = useTipus('atvezetes');
   const tarcak = useTipus('tarca');
@@ -173,7 +186,7 @@ export function AttekintoKepernyo() {
 
   const csoport = csoportok.find((c) => c.id === csoportId) ?? null;
   const csoportTarcak = csoportTarcai(csoport, tarcak);
-  const egyenlegek = tarcaEgyenlegek({ tarcak, tranzakciok, atvezetesek }, datumISO(new Date()));
+  const egyenlegek = tarcaEgyenlegek({ tarcak, tranzakciok, atvezetesek }, ma);
   const valaszt = (id) => {
     setCsoportId(id);
     helyiIr('attekinto.csoport', id);

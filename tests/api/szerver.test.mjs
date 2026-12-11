@@ -260,4 +260,34 @@ describe('API', { skip: VAN_TESZT_DB ? false : 'nincs adat-teszt/config.php' }, 
     assert.equal(fajlok.filter((f) => f.startsWith('penzugy-visszaugras-elott-')).length, 1, fajlok.join(', '));
     assert.ok(fajlok.includes(mai[0]), 'a mai fájl az új állapottal újra elkészült');
   });
+  test('B6: a jövőbeli időbélyeget a szerver a saját idejére cseréli, és a régi jövőbeli érték nem nyer', async () => {
+    const k = await ujEszkoz();
+    const ev = new Date(Date.now() + 365 * 86400_000).toISOString();
+    const t = tarca('Siető óra', { modositva: ev });
+    const v = await k.szinkron(0, [['tarca', t]]);
+    assert.equal(v.adat.eredmenyek[0].eredmeny, 'elfogadva');
+    const [tarolt] = sql(`SELECT modositva FROM tarca WHERE id = '${t.id}'`);
+    assert.ok(Date.parse(tarolt.modositva.replace(' ', 'T') + 'Z') < Date.now() + 120_000, tarolt.modositva);
+
+    // A javítás előtti állapot: a szerveren jövőbeli idő maradt. A helyes órájú javítás felülírja.
+    sql(`UPDATE tarca SET modositva = '2099-01-01 00:00:00.000' WHERE id = '${t.id}'`);
+    const v2 = await k.szinkron(0, [['tarca', { ...t, nev: 'Javított', modositva: new Date().toISOString() }]]);
+    assert.equal(v2.adat.eredmenyek[0].eredmeny, 'elfogadva');
+    assert.equal(sql(`SELECT nev FROM tarca WHERE id = '${t.id}'`)[0].nev, 'Javított');
+  });
+
+  test('B4: a CSV-ben nem szerepel a törölt címke', async () => {
+    const k = await ujEszkoz();
+    const t = tarca('Bank');
+    const kat = kategoria('Játék');
+    const elo = cimke('marad');
+    const torolt = cimke('torlendo');
+    const tr = tranzakcio({ osszeg: 500, kategoria_id: kat.id, tarca_id: t.id, cimkek: [elo.id, torolt.id] });
+    await k.szinkron(0, [['tarca', t], ['kategoria', kat], ['cimke', elo], ['cimke', torolt], ['tranzakcio', tr]]);
+    await k.szinkron(0, [['cimke', { ...torolt, torolve: true, modositva: new Date().toISOString() }]]);
+    const csv = await k.keres('export.php');
+    assert.equal(csv.allapot, 200);
+    assert.match(csv.szoveg, /marad/);
+    assert.doesNotMatch(csv.szoveg, /torlendo/);
+  });
 });

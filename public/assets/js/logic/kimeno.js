@@ -60,3 +60,16 @@ export function ervenyesValasz(adat, kuldottDb) {
   if (kuldottDb > 0 && (!Array.isArray(adat.eredmenyek) || adat.eredmenyek.length !== kuldottDb)) return false;
   return true;
 }
+
+const JOVO_TURES_MS = 120_000;
+
+/**
+ * Egy rekord új módosítási ideje: a (korrigált) mostani idő, de legalább 1 ms-mal az előző után, hogy a
+ * saját javítás akkor se számítson régebbinek, ha közben visszaállították az órát. A túlzottan jövőbeli
+ * előző időt (egy siető óra nyomát) figyelmen kívül hagyja, a szerver úgyis lecseréli.
+ */
+export function kovetkezoModositas(elozo, most) {
+  const elozoMs = elozo ? Date.parse(elozo) : NaN;
+  const also = Number.isFinite(elozoMs) && elozoMs <= most + JOVO_TURES_MS ? elozoMs + 1 : -Infinity;
+  return new Date(Math.max(most, also)).toISOString();
+}

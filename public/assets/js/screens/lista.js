@@ -2,11 +2,12 @@
 // Útvonalak: #/lista, #/lista/<id> (részletek a lista helyén; fekvő módban a szűrők mellett).
 import { useMemo, useState } from 'preact/hooks';
 import { html } from '../html.js';
-import { useKimenoKulcsok, useTipus } from '../adat.js';
+import { useKimenoKulcsok, useMa, useTipus } from '../adat.js';
 import { forint, osszegBeolvasas } from '../logic/penz.js';
-import { datumISO, datumSzoveg } from '../logic/rogzites.js';
+import { datumSzoveg } from '../logic/rogzites.js';
 import {
-  IDOSZAKOK, TIPUS_SZUROK, aktivSzurokSzama, alapSzuro, idoszakHatarok, naponkent, szures,
+  IDOSZAKOK, TIPUS_SZUROK, aktivSzurokSzama, alapSzuro, idoszakHatarok, kategoriaSzuroValtas, naponkent,
+  rejtettValasztasok, szures, tipusSzuroValtas,
 } from '../logic/szures.js';
 import { kategoriaFa, kategoriaIkon, kategoriaTeljesNev, nevSzerint, rendezes, tarcaTipus } from '../logic/torzsadat.js';
 import { Fejlec } from '../components/elrendezes.js';
@@ -64,7 +65,7 @@ function Talalatlista({ sz, aktivDb, onSzurok }) {
   const boltok = useTipus('bolt', { torolttel: true });
   const kimeno = useKimenoKulcsok();
   const [limit, setLimit] = useState(LAP);
-  const ma = datumISO(new Date());
+  const ma = useMa();
 
   const kesz = [tranzakciok, atvezetesek, kategoriak, cimkek, tarcak, boltok].every((x) => x !== null);
   const eredmeny = useMemo(
@@ -85,7 +86,7 @@ function Talalatlista({ sz, aktivDb, onSzurok }) {
   const { talalatok, osszesites: o } = eredmeny;
   const { tol, ig } = idoszakHatarok(sz, ma);
   const reszleges = sz.kategoriak.length || sz.cimkek.length || sz.tarcak.length;
-  const napok = naponkent(talalatok.slice(0, limit));
+  const napok = naponkent(talalatok, limit);
 
   return html`
     ${fej}
@@ -102,7 +103,9 @@ function Talalatlista({ sz, aktivDb, onSzurok }) {
       </div>
       ${reszleges
         ? html`<p class="halvany osszesito-megjegyzes">
-            ${sz.kategoriak.length || sz.cimkek.length
+            ${sz.aranyos && sz.tarcak.length && (sz.kategoriak.length || sz.cimkek.length)
+              ? 'Az egyező bontássoroknak csak a kiválasztott tárcákból fizetett része számít, arányosan (mint az áttekintőben).'
+              : sz.kategoriak.length || sz.cimkek.length
               ? 'Kategória- vagy címkeszűrésnél a blokkokból csak az egyező bontássorok számítanak.'
               : 'Tárcaszűrésnél csak az adott tárcából fizetett rész számít.'}
           </p>`
@@ -141,7 +144,7 @@ function TranzakcioSor({ t, kategoriak, boltok, cimkek, varakozik }) {
   const elsoKat = kategoriak.find((k) => k.id === sorok[0]?.kategoria_id);
   const bolt = boltok.find((b) => b.id === r.bolt_id);
   const katNevek = [...new Set(sorok.map((s) => kategoriak.find((k) => k.id === s.kategoria_id)).filter(Boolean).map((k) => kategoriaTeljesNev(k, kategoriak)))];
-  const cimkeNevek = [...new Set(sorok.flatMap((s) => s.cimkek ?? []))].map((c) => cimkek.find((x) => x.id === c)?.nev).filter(Boolean);
+  const cimkeNevek = [...new Set(sorok.flatMap((s) => s.cimkek ?? []))].map((c) => cimkek.find((x) => x.id === c && !x.torolve)?.nev).filter(Boolean);
   const bevetel = r.tipus === 'bevetel';
   return html`
     <li>
@@ -193,17 +196,41 @@ function Szakasz({ cim, db, nyitva = false, children }) {
 }
 
 function SzuroPanel({ sz, setSz }) {
-  const kategoriak = useTipus('kategoria') ?? [];
-  const cimkek = useTipus('cimke') ?? [];
-  const tarcak = useTipus('tarca') ?? [];
-  const boltok = useTipus('bolt') ?? [];
+  // A törölt rekordok csak a rejtett kiválasztások nevéhez kellenek.
+  const osszes = {
+    kategoriak: useTipus('kategoria', { torolttel: true }) ?? [],
+    cimkek: useTipus('cimke', { torolttel: true }) ?? [],
+    tarcak: useTipus('tarca', { torolttel: true }) ?? [],
+    boltok: useTipus('bolt', { torolttel: true }) ?? [],
+  };
+  const elo = (lista) => lista.filter((r) => !r.torolve);
+  const kategoriak = elo(osszes.kategoriak);
+  const cimkek = elo(osszes.cimkek);
+  const tarcak = elo(osszes.tarcak);
+  const boltok = elo(osszes.boltok);
   const csoportok = useTipus('tarca_csoport') ?? [];
   const mezo = (nev) => (ertek) => setSz((e) => ({ ...e, [nev]: typeof ertek === 'function' ? ertek(e[nev]) : ertek }));
+  const kategoriaMezo = (ertek) =>
+    setSz((e) => {
+      const uj = typeof ertek === 'function' ? ertek(e.kategoriak) : ertek;
+      return { ...e, kategoriak: kategoriaSzuroValtas(e.kategoriak, uj, kategoriak) };
+    });
+  const tipusMezo = (tipus) => setSz((e) => tipusSzuroValtas(e, tipus, kategoriak));
 
   const katTipus = sz.tipus === 'bevetel' ? 'bevetel' : sz.tipus === 'kiadas' ? 'kiadas' : null;
   const fa = katTipus ? kategoriaFa(kategoriak, { tipus: katTipus }) : [...kategoriaFa(kategoriak, { tipus: 'kiadas' }), ...kategoriaFa(kategoriak, { tipus: 'bevetel' })];
   const valasztottFok = fa.filter((f) => sz.kategoriak.includes(f.id) && f.alok.length);
   const tarcaSzuro = new Set(sz.tarcak);
+  const rejtett = rejtettValasztasok(
+    sz,
+    {
+      kategoriak: new Set([...fa.map((f) => f.id), ...valasztottFok.flatMap((f) => f.alok.map((a) => a.id))]),
+      cimkek: new Set(cimkek.map((c) => c.id)),
+      tarcak: new Set(tarcak.map((t) => t.id)),
+      boltok: new Set(boltok.map((b) => b.id)),
+    },
+    osszes
+  );
   const osszegMezo = (nev, cimke) => html`
     <label class="osszeg-hatar">
       <span class="halvany">${cimke}</span>
@@ -215,6 +242,16 @@ function SzuroPanel({ sz, setSz }) {
 
   return html`
     <div class="szurok">
+      ${(rejtett.length > 0 || sz.aranyos) &&
+      html`<${Szakasz} cim="Egyéb kiválasztott szűrők" nyitva=${true} db=${rejtett.length + (sz.aranyos ? 1 : 0)}>
+        <p class="halvany">Ezek a lenti listákban nem látszanak, de szűrnek. Koppints rájuk a törléshez.</p>
+        <div class="chipek">
+          ${rejtett.map((r) => html`<button type="button" class="chip aktiv" aria-label=${r.nev + ' szűrő törlése'}
+            onClick=${() => mezo(r.mezo)((l) => l.filter((x) => x !== r.id))}>${r.nev} ✕</button>`)}
+          ${sz.aranyos && html`<button type="button" class="chip aktiv" aria-label="Arányos tárcarész kikapcsolása"
+            onClick=${() => mezo('aranyos')(false)}>Csak a tárcákból fizetett rész ✕</button>`}
+        </div>
+      <//>`}
       <${Szakasz} cim="Időszak" nyitva=${true}>
         <${ChipValaszto} opciok=${IDOSZAKOK} ertek=${sz.idoszak} onValtozas=${mezo('idoszak')} cimke="Időszak" />
         ${sz.idoszak === 'egyedi' &&
@@ -224,7 +261,7 @@ function SzuroPanel({ sz, setSz }) {
         </div>`}
       <//>
       <${Szakasz} cim="Típus" nyitva=${true}>
-        <${ChipValaszto} opciok=${TIPUS_SZUROK} ertek=${sz.tipus} onValtozas=${mezo('tipus')} cimke="Típus" />
+        <${ChipValaszto} opciok=${TIPUS_SZUROK} ertek=${sz.tipus} onValtozas=${tipusMezo} cimke="Típus" />
       <//>
       <${Szakasz} cim="Keresés" nyitva=${true}>
         <input class="kereso" type="search" placeholder="Bolt, kategória, címke, megjegyzés…" value=${sz.szoveg}
@@ -237,12 +274,12 @@ function SzuroPanel({ sz, setSz }) {
           : html`<p class="halvany">Nincs címke.</p>`}
       <//>
       <${Szakasz} cim="Kategóriák" db=${sz.kategoriak.length}>
-        <${ChipValaszto} tobbes=${true} cimke="Kategóriák" ertek=${sz.kategoriak} onValtozas=${mezo('kategoriak')}
+        <${ChipValaszto} tobbes=${true} cimke="Kategóriák" ertek=${sz.kategoriak} onValtozas=${kategoriaMezo}
           opciok=${fa.map((f) => ({ kulcs: f.id, nev: f.nev, ikon: f.ikon ?? '🏷️' }))} />
         ${valasztottFok.map(
           (fo) => html`<div class="alszuro">
             <small class="halvany">${fo.nev}: szűkítés alkategóriára</small>
-            <${ChipValaszto} tobbes=${true} cimke=${fo.nev + ' alkategóriái'} ertek=${sz.kategoriak} onValtozas=${mezo('kategoriak')}
+            <${ChipValaszto} tobbes=${true} cimke=${fo.nev + ' alkategóriái'} ertek=${sz.kategoriak} onValtozas=${kategoriaMezo}
               opciok=${fo.alok.map((a) => ({ kulcs: a.id, nev: a.nev }))} />
           </div>`
         )}

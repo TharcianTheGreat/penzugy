@@ -156,7 +156,9 @@ async function egyKor() {
       if (!ervenyesValasz(adat, kuldendo.length)) throw new Error('Érvénytelen válasz a szervertől.');
 
       if (adat.szerver_ido) {
-        frissit({ oraelteresMp: Math.round((Date.now() - Date.parse(adat.szerver_ido)) / 1000) });
+        const elteresMs = Date.now() - Date.parse(adat.szerver_ido);
+        frissit({ oraelteresMp: Math.round(elteresMs / 1000) });
+        helyi.oraElteresBeallitas(elteresMs);
       }
 
       if (adat.ujraepites) {

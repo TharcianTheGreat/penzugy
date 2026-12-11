@@ -1,7 +1,8 @@
 // Helyi adattár (IndexedDB). A szerver adatainak másolata + a kimenő sor a még fel nem töltött
 // változásokról. Minden helyi mentés egy IndexedDB-tranzakcióban kerül a tárba és a kimenő sorba.
 import { deleteDB, openDB } from 'idb';
-import { hibasLeiras } from './logic/kimeno.js';
+import { hibasLeiras, kovetkezoModositas } from './logic/kimeno.js';
+import { helyiIr, helyiOlvas } from './helyi.js';
 
 const DB_NEV = 'penzugy';
 const DB_VERZIO = 1;
@@ -75,16 +76,17 @@ export async function metaIr(kulcs, ertek) {
  */
 export async function mentes(tipus, rekord) {
   if (!TIPUSOK.includes(tipus) || tipus === 'csatolmany') throw new Error('Nem menthető típus: ' + tipus);
-  const mentendo = jolFormalt({
+  const alap = jolFormalt({
     ...rekord,
     id: rekord.id ?? crypto.randomUUID(),
-    modositva: new Date().toISOString(),
     torolve: Boolean(rekord.torolve),
   });
   // Törölt tranzakció még fel nem töltött fotói sem kellenek már (a szerver úgyis elutasítaná őket).
-  const fotokTorlese = tipus === 'tranzakcio' && mentendo.torolve;
+  const fotokTorlese = tipus === 'tranzakcio' && alap.torolve;
   const db = await adatbazis();
   const tx = db.transaction([tipus, 'kimeno', ...(fotokTorlese ? ['fotosor'] : [])], 'readwrite');
+  const elozo = await tx.objectStore(tipus).get(alap.id);
+  const mentendo = { ...alap, modositva: modositasIdo(elozo?.modositva) };
   const kimeno = tx.objectStore('kimeno');
   const kulcs = `${tipus}:${mentendo.id}`;
   const meglevo = await kimeno.get(kulcs);
@@ -104,6 +106,25 @@ export async function mentes(tipus, rekord) {
   await tx.done;
   ertesites(fotokTorlese ? [tipus, 'fotosor'] : [tipus], 'helyi');
   return mentendo;
+}
+
+// Óraeltérés -------------------------------------------------------------------------------
+//
+// Az ütközéseket a módosítás ideje dönti el, ezért egy siető vagy késő tablet órája visszaállíthatná
+// a javításokat. A szinkron méri, mennyivel jár el a tablet órája a szerverétől; 30 mp felett ezzel
+// korrigálunk. A rekord új ideje ráadásul mindig későbbi az előzőnél, így a saját javítás nem vész el.
+
+const ORA_KUSZOB_MS = 30_000;
+let oraKorrekcioMs = Number(helyiOlvas('oraKorrekcioMs', 0)) || 0;
+
+/** A szinkron hívja: a tablet órája ennyivel jár a szerverhez képest (ms, negatív: késik). */
+export function oraElteresBeallitas(elteresMs) {
+  oraKorrekcioMs = Math.abs(elteresMs) >= ORA_KUSZOB_MS ? elteresMs : 0;
+  helyiIr('oraKorrekcioMs', oraKorrekcioMs);
+}
+
+function modositasIdo(elozo) {
+  return kovetkezoModositas(elozo, Date.now() - oraKorrekcioMs);
 }
 
 /**

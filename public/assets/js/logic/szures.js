@@ -5,8 +5,11 @@
 //   Pl. egy 18 450 Ft-os blokkból a #gyerek címkés 3000 Ft-os sor 3000 Ft-tal számít.
 // - Csak tárcára szűrve az egyező FIZETÉSI SOROK összege számít (pl. a blokk készpénzes része).
 // - Ha kategória/címke és tárca is van, a tárca csak kiválaszt; az összeg a bontássorokból jön.
+//   Kivétel az „aranyos” szűrő (az áttekintő tárcacsoportos nézetéből): ilyenkor az egyező bontássoroknak
+//   csak a kiválasztott tárcákból fizetett része számít, arányosan szétosztva.
 // - Az átvezetés nem kiadás és nem bevétel; tárcaszűrésnél a kiválasztott tárcák nettó változását adja.
 
+import { csoportReszek } from './egyenleg.js';
 import { napEltolas } from './rogzites.js';
 
 export const IDOSZAKOK = [
@@ -38,6 +41,9 @@ export function alapSzuro() {
     boltok: [],
     osszegTol: null,
     osszegIg: null,
+    // Az áttekintő tárcacsoportos nézetéből: kategória/címke és tárca együtt esetén a bontássoroknak
+    // csak a kiválasztott tárcákból fizetett, arányos része számít (mint az áttekintőben).
+    aranyos: false,
   };
 }
 
@@ -62,6 +68,49 @@ export function idoszakHatarok(sz, ma) {
     default:
       return { tol: null, ig: null };
   }
+}
+
+/**
+ * Kategóriaszűrő módosítása: ha egy főkategória kikerül, az alkategóriái is kikerülnek, különben
+ * egy nem látható alkategória-szűkítés maradna érvényben.
+ */
+export function kategoriaSzuroValtas(elozo, uj, kategoriak) {
+  const kivett = new Set(elozo.filter((id) => !uj.includes(id)));
+  if (!kivett.size) return uj;
+  return uj.filter((id) => !kivett.has(kategoriak.find((k) => k.id === id)?.szulo_id));
+}
+
+/**
+ * Típusváltás: a másik típus kategóriái kikerülnek a szűrőből (átvezetésnél mind, mert annak
+ * nincs kategóriája). „Mind” típusnál minden marad.
+ */
+export function tipusSzuroValtas(sz, tipus, kategoriak) {
+  if (tipus === 'mind') return { ...sz, tipus };
+  return {
+    ...sz,
+    tipus,
+    kategoriak: tipus === 'atvezetes' ? [] : sz.kategoriak.filter((id) => kategoriak.find((k) => k.id === id)?.tipus === tipus),
+  };
+}
+
+/**
+ * A szűrőben lévő, de a szűrőpanelen chipként nem látható kiválasztások (pl. archivált kategória az
+ * áttekintőből, törölt címke, egy nem kinyitott főkategória alkategóriája), hogy törölhetők legyenek.
+ * @param lathato {kategoriak:Set, cimkek:Set, tarcak:Set, boltok:Set} a panelen chipként látható azonosítók
+ * @param osszes {kategoriak, cimkek, tarcak, boltok} a rekordok (a törölteket is), a nevekhez
+ * @returns {{mezo: string, id: string, nev: string}[]}
+ */
+export function rejtettValasztasok(sz, lathato, osszes) {
+  const eredmeny = [];
+  for (const mezo of ['kategoriak', 'cimkek', 'tarcak', 'boltok']) {
+    for (const id of sz[mezo]) {
+      if (lathato[mezo].has(id)) continue;
+      const rekord = (osszes[mezo] ?? []).find((r) => r.id === id);
+      const nev = rekord ? (mezo === 'cimkek' ? '#' : '') + rekord.nev : 'ismeretlen';
+      eredmeny.push({ mezo, id, nev });
+    }
+  }
+  return eredmeny;
 }
 
 /** Hány szűrő tér el az alapértelmezettől (a jelvényhez). */
@@ -137,10 +186,9 @@ export function szures(adatok, sz, ma) {
       if (B && !B.has(t.bolt_id)) continue;
 
       let tetelek = t.tetelek;
+      const egyezik = (s) => (!K || K.has(s.kategoria_id)) && (!C || (s.cimkek ?? []).some((c) => C.has(c)));
       if (K || C) {
-        tetelek = t.tetelek.filter(
-          (s) => (!K || K.has(s.kategoria_id)) && (!C || (s.cimkek ?? []).some((c) => C.has(c)))
-        );
+        tetelek = t.tetelek.filter(egyezik);
         if (!tetelek.length) continue;
       }
       let ertek = K || C ? osszeg(tetelek) : t.vegosszeg;
@@ -148,6 +196,11 @@ export function szures(adatok, sz, ma) {
         const fiz = t.fizetesek.filter((f) => T.has(f.tarca_id));
         if (!fiz.length) continue;
         if (!K && !C) ertek = osszeg(fiz);
+        else if (sz.aranyos) {
+          const reszek = csoportReszek(t, T);
+          ertek = t.tetelek.reduce((s, sor, i) => s + (egyezik(sor) ? reszek[i] : 0), 0);
+          if (!ertek) continue;
+        }
       }
       if (!osszegOk(ertek)) continue;
       if (
@@ -155,7 +208,8 @@ export function szures(adatok, sz, ma) {
           t.megjegyzes,
           nev(boltok, t.bolt_id),
           ...t.tetelek.map((s) => nev(kategoriak, s.kategoria_id)),
-          ...t.tetelek.flatMap((s) => (s.cimkek ?? []).map((c) => nev(cimkek, c))),
+          // A törölt címke a tételekről is lekerült: a keresés sem találja meg általa.
+          ...t.tetelek.flatMap((s) => (s.cimkek ?? []).map((c) => cimkek.find((x) => x.id === c && !x.torolve)?.nev)),
           ...t.fizetesek.map((f) => nev(tarcak, f.tarca_id)),
         ])
       ) continue;
@@ -194,15 +248,19 @@ export function szures(adatok, sz, ma) {
 }
 
 /** Napok szerinti csoportosítás a listához: [{datum, talalatok, napiOsszeg}] (napiOsszeg előjelesen). */
-export function naponkent(talalatok) {
+export function naponkent(talalatok, limit = Infinity) {
+  // Csak az első `limit` találat jelenik meg, de a lapozás határán kettévágott nap összege is
+  // a nap összes tételéből számol.
   const napok = [];
-  for (const t of talalatok) {
+  for (let i = 0; i < talalatok.length; i++) {
+    const t = talalatok[i];
     let nap = napok.at(-1);
     if (!nap || nap.datum !== t.rekord.datum) {
+      if (i >= limit) break;
       nap = { datum: t.rekord.datum, talalatok: [], napiOsszeg: 0 };
       napok.push(nap);
     }
-    nap.talalatok.push(t);
+    if (i < limit) nap.talalatok.push(t);
     if (t.fajta === 'tranzakcio') nap.napiOsszeg += t.elojel * t.osszeg;
   }
   return napok;

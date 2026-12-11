@@ -3,13 +3,16 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { html } from '../html.js';
 import { osszegBeolvasas, tagolt } from '../logic/penz.js';
 import { IKONOK, SZINEK } from '../logic/torzsadat.js';
+import { useMentesFut } from './mentes-zar.js';
 
 /**
  * Egyszerű űrlapállapot: [adat, mezőállító(név, érték)]. Az érték függvény is lehet (előző → új),
  * így a gyors egymás utáni módosítások sem írják felül egymást.
  */
 export function useUrlap(kezdo) {
-  const [adat, setAdat] = useState(kezdo);
+  // Új rekord az űrlap megnyitásakor kap azonosítót: egy dupla koppintás így ugyanazt a rekordot
+  // menti kétszer, nem kettőt hoz létre.
+  const [adat, setAdat] = useState(() => (kezdo && !kezdo.id ? { ...kezdo, id: crypto.randomUUID() } : kezdo));
   return [
     adat,
     (nev, ertek) => setAdat((elozo) => ({ ...elozo, [nev]: typeof ertek === 'function' ? ertek(elozo[nev]) : ertek })),
@@ -179,12 +182,13 @@ export function Kapcsolo({ cim, leiras, ertek, onValtozas }) {
 
 /** Az űrlap alján: Mégse (vissza a listára) és Mentés; opcionálisan egy veszélyes művelet bal oldalt. */
 export function UrlapGombok({ megse, mentheto = true, onTorles, torlesFelirat = 'Törlés' }) {
+  const fut = useMentesFut();
   return html`
     <div class="urlap-gombok">
       ${onTorles && html`<button type="button" class="gomb veszely" onClick=${onTorles}>${torlesFelirat}</button>`}
       <span class="kitolto"></span>
       <a href=${megse} class="gomb">Mégse</a>
-      <button type="submit" class="gomb fo" disabled=${!mentheto}>Mentés</button>
+      <button type="submit" class="gomb fo" disabled=${!mentheto || fut}>${fut ? 'Mentés…' : 'Mentés'}</button>
     </div>
   `;
 }

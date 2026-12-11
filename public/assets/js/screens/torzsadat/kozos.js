@@ -4,6 +4,8 @@ import { html } from '../../html.js';
 import { useTipus } from '../../adat.js';
 import { mentes, torles } from '../../db.js';
 import { Kapcsolo } from '../../components/urlap.js';
+import { zarral } from '../../components/mentes-zar.js';
+import { uzenet } from '../../components/uzenet.js';
 
 export function ListaSor({ href, aktiv, ikon, szin, cim, alcim, jelzo, behuzott = false, halvany = false }) {
   return html`
@@ -57,8 +59,14 @@ export function UrlapBetolto({ tipus, id, render }) {
 }
 
 export async function mentesEsVissza(tipus, rekord, vissza) {
-  await mentes(tipus, rekord);
-  location.hash = vissza;
+  await zarral(async () => {
+    try {
+      await mentes(tipus, rekord);
+      location.hash = vissza;
+    } catch (e) {
+      uzenet('A mentés nem sikerült: ' + e.message);
+    }
+  });
 }
 
 export async function torlesMegerositessel(tipus, rekord, vissza, kerdes) {

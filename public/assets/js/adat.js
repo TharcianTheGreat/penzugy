@@ -1,6 +1,7 @@
 // Preact hookok a helyi adatokhoz és a szinkron állapotához.
 import { useEffect, useState } from 'preact/hooks';
 import * as helyi from './db.js';
+import { datumISO } from './logic/rogzites.js';
 import { szinkronAllapot, szinkronFigyeles } from './sync.js';
 
 /** Egy típus rekordjai a helyi tárból; magától frissül, ha az adott típus változik. */
@@ -65,4 +66,32 @@ export function useVaroFotok(tranzakcioId) {
     };
   }, [tranzakcioId]);
   return fotok;
+}
+
+/**
+ * A mai nap (ÉÉÉÉ-HH-NN), ami éjfélkor magától vált. Az előtérbe kerüléskor is frissül, mert
+ * alvó tableten az időzítő késhet.
+ */
+export function useMa() {
+  const [ma, setMa] = useState(() => datumISO(new Date()));
+  useEffect(() => {
+    let idozito;
+    const frissites = () => {
+      setMa(datumISO(new Date()));
+      clearTimeout(idozito);
+      const most = new Date();
+      const ejfel = new Date(most.getFullYear(), most.getMonth(), most.getDate() + 1);
+      idozito = setTimeout(frissites, ejfel - most + 1000);
+    };
+    frissites();
+    const lathatosag = () => {
+      if (document.visibilityState === 'visible') frissites();
+    };
+    document.addEventListener('visibilitychange', lathatosag);
+    return () => {
+      clearTimeout(idozito);
+      document.removeEventListener('visibilitychange', lathatosag);
+    };
+  }, []);
+  return ma;
 }
