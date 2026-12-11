@@ -211,6 +211,11 @@ function json_bemenet(int $max_bajt = 1_000_000): array
     if ($nyers === false || strlen($nyers) > $max_bajt) {
         hiba('Túl nagy kérés', 413);
     }
+    return json_szovegbol($nyers);
+}
+
+function json_szovegbol(string $nyers): array
+{
     if (trim($nyers) === '') {
         return [];
     }
@@ -219,6 +224,51 @@ function json_bemenet(int $max_bajt = 1_000_000): array
         hiba('Hibás JSON', 400);
     }
     return $adat;
+}
+
+/**
+ * A JSON-válasz elküldése és a kapcsolat lezárása úgy, hogy a PHP utána még dolgozhasson
+ * (pl. napi mentés), és a tablet közben ne várjon rá (E1). Utána a hívó feladata az exit.
+ */
+function json_valasz_es_folytatas(array $adat): void
+{
+    $json = json_encode($adat, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    http_response_code(200);
+    header('Content-Type: application/json; charset=utf-8');
+    ignore_user_abort(true); // ha a tablet közben bontja a kapcsolatot, a háttérmunka akkor is lefut
+    if (function_exists('fastcgi_finish_request')) {
+        echo $json;
+        fastcgi_finish_request();
+        return;
+    }
+    if (function_exists('litespeed_finish_request')) {
+        echo $json;
+        litespeed_finish_request();
+        return;
+    }
+    // Más szervereken: a pontos hossz és a „Connection: close” után a böngésző nem vár tovább.
+    // Szerveroldali tömörítésnél a hossz nem ismert; ott a válasz a háttérmunka végén ér célba.
+    if (!filter_var(ini_get('zlib.output_compression'), FILTER_VALIDATE_BOOLEAN)) {
+        header('Content-Length: ' . strlen($json));
+        header('Connection: close');
+    }
+    while (ob_get_level() > 0) {
+        ob_end_flush();
+    }
+    echo $json;
+    flush();
+}
+
+/** A memóriakorlát emelése legalább ennyire, ha a tárhely engedi (ha nem, marad a régi). */
+function memoria_legalabb(string $korlat): void
+{
+    $bajt = fn (string $k): int => (int) $k * match (strtoupper(substr(trim($k), -1))) {
+        'G' => 1024 ** 3, 'M' => 1024 ** 2, 'K' => 1024, default => 1,
+    };
+    $most = (string) ini_get('memory_limit');
+    if ($most !== '-1' && $bajt($most) < $bajt($korlat)) {
+        @ini_set('memory_limit', $korlat);
+    }
 }
 
 function kliens_ip(): string

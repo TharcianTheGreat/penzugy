@@ -79,7 +79,8 @@ if ($ujraepites) {
 $valasz['adatbazis'] = $azonosito;
 $valasz['szerver_ido'] = gmdate('Y-m-d\TH:i:s\Z');
 
-// Napi automatikus mentés, ha az adat változott (hibánál csak naplóz).
+// Előbb a válasz megy el, és csak utána készül a napi automatikus mentés (ha az adat változott;
+// hibánál csak naplóz). Így a mentés sosem lassítja és nem rontja el a szinkront.
+json_valasz_es_folytatas($valasz);
 napi_mentes($pdo);
-
-json_valasz($valasz);
+exit;

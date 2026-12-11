@@ -107,6 +107,8 @@ Módosításkor a szerver az egység gyereksorait törli, és a beküldött list
     - A jelző egyedi érték, így egy közben futó szinkronkör nem törölheti.
     - A napi mentés visszaugrás után nem írja felül a mai, teljesebb fájlt: azt `penzugy-visszaugras-elott-…` néven megtartja.
     - A Beállításokból indított visszatöltés nem cserél azonosítót. Minden visszatöltött rekord új verziót és a visszatöltés idejét kapja módosítási időként, így a tabletek a rendes szinkronnal is megkapják.
+    - A napi mentés a szinkronválasz elküldése után készül, és táblánként 500 soros adagokban, egyenesen a (tömörített) fájlba íródik: a memóriaigénye nem nő az adatmennyiséggel. A próbálkozás idejét előre rögzíti, így egy félbeszakadt mentés legfeljebb 10 percenként ismétlődik.
+    - A visszatöltést az app gzip-pel tömörítve küldi (`X-Tomorites: gzip`), a szerver ha lehet 256 MB-ra emeli a memóriakorlátot, és ha a mentés biztosan nem férne bele, előre érthető hibát ad.
 12. A letöltés lapozva történik (táblánként legfeljebb 500 rekord egy válaszban, `tobb: true` jelzéssel), egy konzisztens adatbázis-pillanatképből.
 13. Kilépéskor előbb lefut a szinkron; ha marad fel nem töltött vagy elutasított változás, a kilépés nem történik meg. Kivétel az elfelejtett PIN: a PIN-zár képernyőjén ilyenkor „Kilépés mindenképp” is választható, megerősítés után (a fel nem töltött változások elvesznek). A kilépés előtt az automatikus szinkron leáll, a még futó kör befejeződik, és sikeres kilépés után a helyi adatbázis törlődik. Ha a helyi tár üres, a tablet a tárolt verziószámtól függetlenül 0-tól tölt le.
 14. A szinkron indul belépéskor, helyi mentés után 1,5 másodperccel, a hálózat visszatérésekor, az app előtérbe kerülésekor és percenként, amíg az app látszik.

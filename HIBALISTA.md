@@ -47,9 +47,9 @@ Az R1-… számok a lap alján lévő technikai függelékre mutatnak.
 | ✅ D3 | Ha az adatmappa a nyilvános mappába kerülne (`public_html` alá), egyetlen `.htaccess` védené. A Tárhely.Eu-nál a `public_html`-en kívülre tesszük, ott ez nem gond. | R1-64, R1-65 |
 | ✅ D4 | A `deploy.env`-ben a jelszó bizonyos karakterei (`$`, `"`, `` ` ``, `\`) elrontják a feltöltést. | R1-72 |
 
-## E) Hosszú táv
+## E) Hosszú táv — ✅ javítva (5. javítási csomag)
 
-- A napi mentés a teljes adatbázist a memóriában állítja össze. Nagyjából 10–20 ezer tétel felett (évek múlva) kifogyhat a tárhely memóriakorlátjából. (R1-7)
+- ✅ A napi mentés a teljes adatbázist a memóriában állítja össze. Nagyjából 10–20 ezer tétel felett (évek múlva) kifogyhat a tárhely memóriakorlátjából. (R1-7)
 
 A többi, kb. 35 apró hiba a függelékben van (pl. „12.5” beírva 125 lesz, apró kijelzési pontatlanságok, asztali gépes billentyűzetkezelés).
 
@@ -120,6 +120,17 @@ Ellenőrzés: 64 automata teszt fut (17 szerveroldali). Böngészőben, a teszt-
 - az eszközlista megjelenik, és a második eszköz kiléptethető;
 - elfelejtett PIN után a belépőképernyő figyelmeztet, és a kézzel beírt jelszóval be lehet lépni;
 - a böngészőbe beírt `api/mentes.php` 403-as választ ad.
+
+## Javítások – 5. csomag (2026-12-11)
+
+| # | Mit csinál most a program |
+|---|---|
+| E1 | A napi mentés darabonként (500 soronként) készül, és egyenesen a tömörített fájlba íródik. A memóriaigénye tételszámtól függetlenül kb. 3 MB (előtte 10 000 tételnél kb. 48 MB). A szinkron előbb válaszol, és a mentés csak utána, a háttérben készül, így akkor sem rontja el a szinkront, ha egyszer hibára fut. A próbálkozás idejét előre feljegyzi, így egy félbeszakadt mentés legfeljebb 10 percenként ismétlődik. A „Teljes mentés letöltése” is darabonként készül. |
+| E1 | Visszatöltés: az app tömörítve küldi a mentést (kb. negyed-ötöd akkora), így a tárhely feltöltési korlátja sokkal később jön el. A szerver menet közben elengedi a már beírt rekordokat, és újrahasznosítja az adatbázis-utasításokat. 10 000 tételnél kb. 37 MB memória kell (előtte 117 MB), és gyorsabb is. Ha a tárhely engedi, a szerver 256 MB-ra emeli a memóriakorlátot. Ha a mentés így sem férne bele, előre érthető üzenetet ad. |
+
+Mérés (`tests/api/meres.php`, 128 MB-os korláttal): 30 000 tétel napi mentése 3 MB memóriával, 0,7 másodperc alatt kész. A szinkronválasz ilyenkor is kb. 40 ms alatt megérkezik, a mentés utána készül el. A visszatöltés 128 MB-tal kb. 20 000 tételig fér el (előtte kb. 11 000 volt a határ), 256 MB-tal becslés szerint kb. 50 000 tételig.
+
+Ellenőrzés: 66 automata teszt fut. Böngészőben a teszt-adatbázissal a visszatöltés tömörítve ment ki (12,7 KB → 2,9 KB), és rendben visszaállt.
 
 ## Függelék: a teljes technikai lista (angolul, fejlesztéshez)
 

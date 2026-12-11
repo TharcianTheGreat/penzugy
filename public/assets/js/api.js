@@ -4,13 +4,20 @@
 
 export const KILEPTETVE_ESEMENY = 'penzugy:kileptetve';
 
-export async function api(utvonal, { metodus = 'GET', adat, idokorlatMs = 0 } = {}) {
+export async function api(utvonal, { metodus = 'GET', adat, idokorlatMs = 0, tomorites = false } = {}) {
   // A saját fejlécet a szerver minden kérésnél megköveteli (a GET-nél is: így a böngészőbe beírt
   // API-cím nem ad ki adatot).
   const beallitas = { method: metodus, credentials: 'same-origin', cache: 'no-store', headers: { 'X-Requested-With': 'penzugy' } };
   if (metodus !== 'GET') {
     beallitas.headers['Content-Type'] = 'application/json';
     beallitas.body = JSON.stringify(adat ?? {});
+    // Nagy adatnál (mentés visszatöltése) gzip-pel tömörítve küldjük: így a tárhely feltöltési
+    // korlátja (post_max_size) sokkal később jön el (E1).
+    if (tomorites && typeof CompressionStream === 'function') {
+      const folyam = new Blob([beallitas.body]).stream().pipeThrough(new CompressionStream('gzip'));
+      beallitas.body = await new Response(folyam).blob();
+      beallitas.headers['X-Tomorites'] = 'gzip';
+    }
   }
   const vezerlo = idokorlatMs > 0 ? new AbortController() : null;
   const idozito = vezerlo ? setTimeout(() => vezerlo.abort(), idokorlatMs) : null;

@@ -107,7 +107,7 @@ A fotók a `adat/csatolmanyok/` mappába kerülnek (a tárhelyen `penzugy_adat/c
 
 ## Mentés és visszatöltés
 
-- **Napi mentés:** magától készül az `adat/mentesek/` mappába (a tárhelyen `penzugy_adat/mentesek/`), `penzugy-ÉÉÉÉ-HH-NN.json.gz` néven, amikor a szinkron változást talál. A legutóbbi 30 marad meg. Cron nem kell hozzá.
+- **Napi mentés:** magától készül az `adat/mentesek/` mappába (a tárhelyen `penzugy_adat/mentesek/`), `penzugy-ÉÉÉÉ-HH-NN.json.gz` néven, amikor a szinkron változást talál. A legutóbbi 30 marad meg. Cron nem kell hozzá. A mentés a szinkronválasz elküldése után, a háttérben készül, és darabonként íródik, így sok ezer tételnél sem lassítja a szinkront, és nem fogy ki a memóriából.
 - **Kézi mentés:** Beállítások → Mentés és export → *Teljes mentés letöltése*. Ezt hetente érdemes máshová is eltenni.
 - **Visszatöltés:** ugyanott, *Mentésfájl kiválasztása…*. A letöltött `.json` és a szerver napi `.json.gz` fájlja is jó. A szerver előtte elmenti a mostani állapotot (`penzugy-visszatoltes-elott-….json.gz`, a legutóbbi 5 marad).
 - **Költözés a Macről a tárhelyre:** a Macen tölts le egy mentést, a tárhelyen lépj be, és töltsd vissza. A blokkfotókat külön kell átmásolni (`adat/csatolmanyok/` → `penzugy_adat/csatolmanyok/`).
@@ -148,6 +148,18 @@ PENZUGY_CONFIG="$PWD/adat-teszt/config.php" php -S 127.0.0.1:8001 -t public
 ```
 
 A böngészőben a `http://127.0.0.1:8001` címet nyisd meg, ne a `localhost:8001`-et. A belépési süti a portszámtól függetlenül közös minden `localhost` címen, ezért a tesztfiókos belépés kiléptetne a 8000-es (valódi) appból. A `127.0.0.1` a böngésző szemében másik cím, így a két belépés nem zavarja egymást. A teszt-adatbázis belépési adatait a `tests/api/alaphelyzet.php` hozza létre.
+
+**Memóriamérés sok tétellel:** a `tests/api/meres.php` a teszt-adatbázist N tranzakcióval tölti fel, és kiírja, mennyi memóriát kér a napi mentés és a visszatöltés:
+
+```bash
+PENZUGY_CONFIG="$PWD/adat-teszt/config.php" php tests/api/alaphelyzet.php
+```
+
+```bash
+PENZUGY_CONFIG="$PWD/adat-teszt/config.php" php -d memory_limit=1G tests/api/meres.php 10000
+```
+
+2026-12-11-i mérés: a napi mentés tételszámtól függetlenül kb. 3 MB. A visszatöltés a mentés JSON-méretének kb. 5,5-szeresét kéri: 10 000 tétel (6,8 MB) kb. 37 MB, 30 000 tétel (20 MB) kb. 111 MB.
 
 ### Adatbázis-frissítés
 

@@ -407,6 +407,13 @@ function kategoriak_szerkezete_ellenorzes(PDO $pdo): void
 
 // Mentés ---------------------------------------------------------------------------
 
+/** Ugyanaz az SQL egy kérésen belül csak egyszer készül elő (sok ezer rekordos visszatöltésnél számít). */
+function elokeszitett(PDO $pdo, string $sql): PDOStatement
+{
+    static $tar = [];
+    return $tar[spl_object_id($pdo) . "\0" . $sql] ??= $pdo->prepare($sql);
+}
+
 function upsert(PDO $pdo, string $tabla, array $sor): void
 {
     $oszlopok = array_keys($sor);
@@ -418,34 +425,35 @@ function upsert(PDO $pdo, string $tabla, array $sor): void
         implode(', ', array_fill(0, count($oszlopok), '?')),
         implode(', ', $frissites)
     );
-    $pdo->prepare($sql)->execute(array_values($sor));
+    elokeszitett($pdo, $sql)->execute(array_values($sor));
 }
 
 function gyerekek_mentese(PDO $pdo, string $tipus, string $id, array $gyerekek): void
 {
     if ($tipus === 'tarca_csoport') {
-        $pdo->prepare('DELETE FROM tarca_csoport_tag WHERE csoport_id = ?')->execute([$id]);
-        $st = $pdo->prepare('INSERT INTO tarca_csoport_tag (csoport_id, tarca_id) VALUES (?, ?)');
+        elokeszitett($pdo, 'DELETE FROM tarca_csoport_tag WHERE csoport_id = ?')->execute([$id]);
+        $st = elokeszitett($pdo, 'INSERT INTO tarca_csoport_tag (csoport_id, tarca_id) VALUES (?, ?)');
         foreach ($gyerekek['tagok'] as $tarca_id) {
             $st->execute([$id, $tarca_id]);
         }
     } elseif ($tipus === 'tranzakcio') {
-        $pdo->prepare('DELETE c FROM tetel_cimke c JOIN tranzakcio_tetel t ON t.id = c.tetel_id WHERE t.tranzakcio_id = ?')
+        elokeszitett($pdo, 'DELETE c FROM tetel_cimke c JOIN tranzakcio_tetel t ON t.id = c.tetel_id WHERE t.tranzakcio_id = ?')
             ->execute([$id]);
-        $pdo->prepare('DELETE FROM tranzakcio_tetel WHERE tranzakcio_id = ?')->execute([$id]);
-        $pdo->prepare('DELETE FROM tranzakcio_fizetes WHERE tranzakcio_id = ?')->execute([$id]);
+        elokeszitett($pdo, 'DELETE FROM tranzakcio_tetel WHERE tranzakcio_id = ?')->execute([$id]);
+        elokeszitett($pdo, 'DELETE FROM tranzakcio_fizetes WHERE tranzakcio_id = ?')->execute([$id]);
 
-        $tetel_st = $pdo->prepare(
+        $tetel_st = elokeszitett(
+            $pdo,
             'INSERT INTO tranzakcio_tetel (id, tranzakcio_id, kategoria_id, osszeg, megjegyzes, sorrend) VALUES (?, ?, ?, ?, ?, ?)'
         );
-        $cimke_st = $pdo->prepare('INSERT INTO tetel_cimke (tetel_id, cimke_id) VALUES (?, ?)');
+        $cimke_st = elokeszitett($pdo, 'INSERT INTO tetel_cimke (tetel_id, cimke_id) VALUES (?, ?)');
         foreach ($gyerekek['tetelek'] as $t) {
             $tetel_st->execute([$t['id'], $id, $t['kategoria_id'], $t['osszeg'], $t['megjegyzes'], $t['sorrend']]);
             foreach ($t['cimkek'] as $cimke_id) {
                 $cimke_st->execute([$t['id'], $cimke_id]);
             }
         }
-        $fiz_st = $pdo->prepare('INSERT INTO tranzakcio_fizetes (id, tranzakcio_id, tarca_id, osszeg) VALUES (?, ?, ?, ?)');
+        $fiz_st = elokeszitett($pdo, 'INSERT INTO tranzakcio_fizetes (id, tranzakcio_id, tarca_id, osszeg) VALUES (?, ?, ?, ?)');
         foreach ($gyerekek['fizetesek'] as $f) {
             $fiz_st->execute([$f['id'], $id, $f['tarca_id'], $f['osszeg']]);
         }

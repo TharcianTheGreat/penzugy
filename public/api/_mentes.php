@@ -66,11 +66,25 @@ function kategoriak_szulo_elott(array $lista): array
     return $eredmeny;
 }
 
+/** Ennyi sort olvas be egyszerre a mentés; így a memóriahasználat nem nő az adatmennyiséggel (E1). */
+const MENTES_ADAG = 500;
+
+function json_szoveg(mixed $ertek): string
+{
+    return json_encode($ertek, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
+}
+
 /**
- * A teljes adatállomány egy konzisztens pillanatképből. Ha a hívó már nyitott tranzakciót
- * ($sajat_tranzakcio = false, pl. a visszatöltés zárolt állapotában), abban olvas.
+ * A teljes adatállomány kiírása egy konzisztens pillanatképből, darabonként: a $ir függvény kapja
+ * a JSON egymás utáni darabjait. A táblákat adagokban olvassa (azonosító szerint lapozva), így
+ * sok ezer tételnél sem kell az egész adatbázist egyszerre a memóriában tartani.
+ * Ha a hívó már nyitott tranzakciót ($sajat_tranzakcio = false, pl. a visszatöltés zárolt
+ * állapotában), abban olvas.
+ *
+ * @param callable(string): void $ir
+ * @return array{szerver_verzio: int, darabszam: array<string, int>}
  */
-function mentes_keszitese(PDO $pdo, bool $sajat_tranzakcio = true): array
+function mentes_kiirasa(PDO $pdo, callable $ir, bool $sajat_tranzakcio = true): array
 {
     if ($sajat_tranzakcio) {
         $pdo->exec('START TRANSACTION WITH CONSISTENT SNAPSHOT');
@@ -78,18 +92,39 @@ function mentes_keszitese(PDO $pdo, bool $sajat_tranzakcio = true): array
     try {
         $verzio = (int) $pdo->query('SELECT ertek FROM szinkron_szamlalo')->fetchColumn();
         $sema = (int) $pdo->query('SELECT MAX(verzio) FROM sema_verzio')->fetchColumn();
-        $adatok = [];
-        foreach (MENTES_SORREND as $tipus) {
-            $sorok = $pdo->query("SELECT * FROM `$tipus` ORDER BY id")->fetchAll();
-            $kimenet = [];
-            // A gyerekek betöltése adagokban, hogy az IN (...) lista ne legyen túl hosszú.
-            foreach (array_chunk($sorok, 500) as $adag) {
-                foreach (gyerekek_betoltese($pdo, $tipus, $adag) as $sor) {
-                    $kimenet[] = sor_kimenet($tipus, $sor);
+        $fej = json_szoveg([
+            'formatum' => MENTES_FORMATUM,
+            'formatum_verzio' => MENTES_FORMATUM_VERZIO,
+            'sema_verzio' => $sema,
+            'szerver_verzio' => $verzio,
+            'keszult' => gmdate('Y-m-d\TH:i:s\Z'),
+        ]);
+        $ir(substr($fej, 0, -1) . ',"adatok":{');
+        $darabszam = [];
+        foreach (MENTES_SORREND as $n => $tipus) {
+            $ir(($n ? ',' : '') . json_szoveg($tipus) . ':[');
+            $db = 0;
+            $utolso = '';
+            $st = $pdo->prepare("SELECT * FROM `$tipus` WHERE id > ? ORDER BY id LIMIT " . MENTES_ADAG);
+            do {
+                $st->execute([$utolso]);
+                $sorok = $st->fetchAll();
+                $st->closeCursor();
+                $darab = '';
+                foreach (gyerekek_betoltese($pdo, $tipus, $sorok) as $sor) {
+                    $darab .= ($db++ ? ',' : '') . json_szoveg(sor_kimenet($tipus, $sor));
                 }
-            }
-            $adatok[$tipus] = $kimenet;
+                if ($darab !== '') {
+                    $ir($darab);
+                }
+                if ($sorok) {
+                    $utolso = $sorok[count($sorok) - 1]['id'];
+                }
+            } while (count($sorok) === MENTES_ADAG);
+            $ir(']');
+            $darabszam[$tipus] = $db;
         }
+        $ir('},"darabszam":' . json_szoveg($darabszam) . '}');
         if ($sajat_tranzakcio) {
             $pdo->exec('COMMIT');
         }
@@ -99,40 +134,49 @@ function mentes_keszitese(PDO $pdo, bool $sajat_tranzakcio = true): array
         }
         throw $e;
     }
-    return [
-        'formatum' => MENTES_FORMATUM,
-        'formatum_verzio' => MENTES_FORMATUM_VERZIO,
-        'sema_verzio' => $sema,
-        'szerver_verzio' => $verzio,
-        'keszult' => gmdate('Y-m-d\TH:i:s\Z'),
-        'darabszam' => array_map('count', $adatok),
-        'adatok' => $adatok,
-    ];
+    return ['szerver_verzio' => $verzio, 'darabszam' => $darabszam];
 }
 
-function mentes_json(array $mentes): string
+/**
+ * A teljes mentés fájlba írása (tömörítve, ha a tárhelyen van zlib), átmeneti fájlon keresztül,
+ * hogy félbeszakadt írás ne hagyjon sérült mentést.
+ *
+ * @return array{szerver_verzio: int, darabszam: array<string, int>}
+ */
+function mentes_fajlba(PDO $pdo, string $fajl, bool $sajat_tranzakcio = true): array
 {
-    return json_encode($mentes, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
-}
-
-/** Fájlba írás átmeneti fájlon keresztül, hogy félbeszakadt írás ne hagyjon sérült mentést. */
-function mentes_fajlba(array $mentes, string $fajl): void
-{
-    $tartalom = mentes_json($mentes);
-    if (function_exists('gzencode')) {
-        $tartalom = gzencode($tartalom, 6);
-    }
+    $gz = function_exists('gzopen');
     $atmeneti = $fajl . '.tmp';
-    if (file_put_contents($atmeneti, $tartalom, LOCK_EX) === false || !rename($atmeneti, $fajl)) {
-        @unlink($atmeneti);
+    $f = $gz ? gzopen($atmeneti, 'wb6') : fopen($atmeneti, 'wb');
+    if ($f === false) {
         throw new RuntimeException('A mentés nem írható: ' . basename($fajl));
     }
+    try {
+        $eredmeny = mentes_kiirasa($pdo, function (string $darab) use ($f, $gz, $fajl): void {
+            $irt = $gz ? gzwrite($f, $darab) : fwrite($f, $darab);
+            if ($irt !== strlen($darab)) {
+                throw new RuntimeException('A mentés nem írható (betelt a tárhely?): ' . basename($fajl));
+            }
+        }, $sajat_tranzakcio);
+        $lezarva = $gz ? gzclose($f) : fclose($f);
+        $f = null;
+        if (!$lezarva || !rename($atmeneti, $fajl)) {
+            throw new RuntimeException('A mentés nem írható: ' . basename($fajl));
+        }
+    } catch (Throwable $e) {
+        if ($f) {
+            $gz ? gzclose($f) : fclose($f);
+        }
+        @unlink($atmeneti);
+        throw $e;
+    }
     @chmod($fajl, 0640);
+    return $eredmeny;
 }
 
 function mentes_kiterjesztes(): string
 {
-    return function_exists('gzencode') ? '.json.gz' : '.json';
+    return function_exists('gzopen') ? '.json.gz' : '.json';
 }
 
 /** A minta szerinti fájlokból csak a legújabb $megtart darab marad. */
@@ -184,8 +228,15 @@ function napi_mentes(PDO $pdo): void
                 }
                 error_log("[penzugy] a számláló visszaugrott ({$allapot['verzio']} → $jelenlegi), a mai mentés megőrizve: $megorzott");
             }
-            $mentes = mentes_keszitese($pdo);
-            mentes_fajlba($mentes, $mappa . '/' . $nev);
+            // A próbálkozás idejét előre rögzítjük: ha a mentés közben a PHP leállna (pl. memória- vagy
+            // időkorlát), a következő kérések ne kezdjék újra azonnal, csak 10 perc múlva.
+            file_put_contents($allapot_fajl, json_encode([
+                'fajl' => $nev,
+                'verzio' => is_array($allapot) ? ($allapot['verzio'] ?? null) : null,
+                'ido' => time(),
+                'folyamatban' => true,
+            ]), LOCK_EX);
+            $mentes = mentes_fajlba($pdo, $mappa . '/' . $nev);
             file_put_contents($allapot_fajl, json_encode([
                 'fajl' => $nev,
                 'verzio' => $mentes['szerver_verzio'],
@@ -225,9 +276,12 @@ function mentesek_listaja(): array
  * Egy mentés visszatöltése egyetlen adatbázis-tranzakcióban: bármilyen hibánál semmi nem változik.
  * Előtte a jelenlegi állapotról biztonsági mentés készül.
  *
+ * A $mentes hivatkozással jön, és a függvény kiüríti: így a beírt rekordokat menet közben el tudja
+ * engedni, és a memóriában nem marad a teljes mentés még egy példányban (E1).
+ *
  * @return array{darabszam: array, torolve: int, verzio: int}
  */
-function mentes_visszatoltese(PDO $pdo, mixed $mentes): array
+function mentes_visszatoltese(PDO $pdo, mixed &$mentes): array
 {
     if (!is_array($mentes) || ($mentes['formatum'] ?? null) !== MENTES_FORMATUM) {
         throw new AdatHiba('Ez nem a pénzügyi program mentésfájlja');
@@ -243,19 +297,22 @@ function mentes_visszatoltese(PDO $pdo, mixed $mentes): array
     if (!is_array($adatok)) {
         throw new AdatHiba('A mentésből hiányoznak az adatok');
     }
+    // A mentés innentől csak az $adatok-ban van, így a beírt rekordokat menet közben el lehet engedni.
+    $mentes = null;
 
-    // 1. Minden rekord mezőinek ellenőrzése, mielőtt bármihez nyúlnánk.
-    $beolvasott = [];
+    // 1. Minden rekord mezőinek ellenőrzése, mielőtt bármihez nyúlnánk. Itt csak a sorrend marad meg
+    //    (a rekordok indexe), a beíráskor a rekordot újra beolvassuk.
+    $sorrend = [];
     foreach (MENTES_SORREND as $tipus) {
         $sorok = $adatok[$tipus] ?? [];
         if (!is_array($sorok) || !array_is_list($sorok)) {
             throw new AdatHiba("Hibás lista a mentésben: $tipus");
         }
-        $lista = [];
         $idk = [];
+        $kategoriak = [];
         foreach ($sorok as $i => $adat) {
             try {
-                [$sor, $gyerekek] = egyseg_beolvasasa($tipus, $adat);
+                [$sor] = egyseg_beolvasasa($tipus, $adat);
                 if (isset($idk[$sor['id']])) {
                     throw new AdatHiba('Ismétlődő azonosító');
                 }
@@ -263,9 +320,14 @@ function mentes_visszatoltese(PDO $pdo, mixed $mentes): array
                 throw new AdatHiba(sprintf('%s, %d. rekord: %s', $tipus, $i + 1, $e->getMessage()));
             }
             $idk[$sor['id']] = true;
-            $lista[] = [$sor, $gyerekek, $i];
+            if ($tipus === 'kategoria') {
+                $kategoriak[] = [['id' => $sor['id'], 'szulo_id' => $sor['szulo_id']], null, $i];
+            }
         }
-        $beolvasott[$tipus] = $tipus === 'kategoria' ? kategoriak_szulo_elott($lista) : $lista;
+        $sorrend[$tipus] = $tipus === 'kategoria'
+            ? array_column(kategoriak_szulo_elott($kategoriak), 2)
+            : array_keys($sorok);
+        unset($sorok);
     }
 
     $most = ido_be(gmdate('Y-m-d\TH:i:s\Z'), 'most');
@@ -281,14 +343,16 @@ function mentes_visszatoltese(PDO $pdo, mixed $mentes): array
 
         // 2. Biztonsági mentés a mostani állapotról, már a zár alatt: közben semmi nem csúszhat be,
         //    ami se ebben, se a visszatöltött adatban nem lenne benne.
-        mentes_fajlba(mentes_keszitese($pdo, false), $elotte_fajl);
+        mentes_fajlba($pdo, $elotte_fajl, false);
 
         // 3. Beírás. Ami a mentésben nincs, törölt lesz (a tablet a szinkronnal értesül róla).
         $darabszam = [];
         $torolt = 0;
-        foreach ($beolvasott as $tipus => $lista) {
+        foreach ($sorrend as $tipus => $indexek) {
             $megtartott = [];
-            foreach ($lista as [$sor, $gyerekek, $i]) {
+            foreach ($indexek as $i) {
+                [$sor, $gyerekek] = egyseg_beolvasasa($tipus, $adatok[$tipus][$i]);
+                unset($adatok[$tipus][$i]);
                 // A törölt rekordoknál elég a mezők ellenőrzése: a régi, azóta átrendezett adatok
                 // (pl. egy törölt alkategória áthelyezett szülővel) ne tegyék visszatölthetetlenné a mentést.
                 if (!$sor['torolve']) {

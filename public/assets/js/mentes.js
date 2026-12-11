@@ -89,7 +89,7 @@ export function mentesOsszegzes(mentes) {
 }
 
 export async function mentesVisszatoltese(mentes) {
-  const { allapot, adat, offline } = await api('mentes.php', { metodus: 'POST', adat: mentes });
+  const { allapot, adat, offline } = await api('mentes.php', { metodus: 'POST', adat: mentes, tomorites: true });
   if (offline) throw new Error('A szerver nem érhető el. A visszatöltéshez internet kell.');
   if (allapot !== 200) throw new Error(adat.hiba ?? `Hiba a visszatöltésnél (${allapot}).`);
   return adat;

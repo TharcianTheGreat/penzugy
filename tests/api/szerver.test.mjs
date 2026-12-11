@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync, readdirSync, unlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { gunzipSync, gzipSync } from 'node:zlib';
 import {
   ADAT_MAPPA, CONFIG, GYOKER, Kliens, VAN_TESZT_DB, alaphelyzet, bolt, cimke, ido, kategoria, phpSzkript, sql, szerverInditasa, tarca,
   tranzakcio, uuid,
@@ -12,6 +13,16 @@ import {
 
 const biztonsagiMentesek = () =>
   readdirSync(path.join(ADAT_MAPPA, 'mentesek')).filter((f) => f.startsWith('penzugy-visszatoltes-elott-'));
+
+/** A napi mentés a szinkronválasz elküldése után készül: megvárjuk, amíg a fájl(ok) megjelennek. */
+async function mentesreVar(mappa, feltetel, ms = 5000) {
+  for (let t = 0; t < ms; t += 50) {
+    const talalat = existsSync(mappa) ? readdirSync(mappa).filter(feltetel) : [];
+    if (talalat.length && !existsSync(path.join(mappa, talalat[0] + '.tmp'))) return talalat;
+    await new Promise((r) => setTimeout(r, 50));
+  }
+  return [];
+}
 
 describe('API', { skip: VAN_TESZT_DB ? false : 'nincs adat-teszt/config.php' }, () => {
   let szerver;
@@ -248,15 +259,17 @@ describe('API', { skip: VAN_TESZT_DB ? false : 'nincs adat-teszt/config.php' }, 
 
   test('R1-14: visszaugrás után a napi mentés nem írja felül a mai, teljesebb mentést', async () => {
     const k = await ujEszkoz();
-    await k.szinkron(0, [['tarca', tarca('Bank')]]); // ez elkészíti a mai mentést
+    await k.szinkron(0, [['tarca', tarca('Bank')]]); // ez elkészíti a mai mentést (a válasz után)
     const mappa = path.join(ADAT_MAPPA, 'mentesek');
-    const mai = readdirSync(mappa).filter((f) => /^penzugy-\d{4}-\d{2}-\d{2}\.json/.test(f));
+    const mai = await mentesreVar(mappa, (f) => /^penzugy-\d{4}-\d{2}-\d{2}\.json(\.gz)?$/.test(f));
     assert.equal(mai.length, 1);
     // A 10 perces szünet kikapcsolása, majd visszaugrás.
     const allapotFajl = path.join(mappa, 'utolso.json');
     writeFileSync(allapotFajl, JSON.stringify({ ...JSON.parse(readFileSync(allapotFajl, 'utf8')), ido: 0 }));
     sql('UPDATE szinkron_szamlalo SET ertek = 1');
     await k.szinkron(0);
+    await mentesreVar(mappa, (f) => f.startsWith('penzugy-visszaugras-elott-'));
+    await mentesreVar(mappa, (f) => f === mai[0]); // a mai fájl újra elkészül az új állapottal
     const fajlok = readdirSync(mappa);
     assert.equal(fajlok.filter((f) => f.startsWith('penzugy-visszaugras-elott-')).length, 1, fajlok.join(', '));
     assert.ok(fajlok.includes(mai[0]), 'a mai fájl az új állapottal újra elkészült');
@@ -361,5 +374,51 @@ describe('API', { skip: VAN_TESZT_DB ? false : 'nincs adat-teszt/config.php' }, 
         }
       }
     }
+  });
+  test('E1: a napi mentés a válasz után, darabonként készül, és érvényes, tömörített JSON', async () => {
+    const k = await ujEszkoz();
+    const mappa = path.join(ADAT_MAPPA, 'mentesek');
+    const v = await k.szinkron(0, [['tarca', tarca('Bank')], ['tarca', tarca('Készpénz')]]);
+    assert.equal(v.allapot, 200);
+    assert.equal(v.adat.eredmenyek.length, 2);
+    const [nev] = await mentesreVar(mappa, (f) => /^penzugy-\d{4}-\d{2}-\d{2}\.json(\.gz)?$/.test(f));
+    assert.ok(nev, 'elkészült a napi mentés');
+    const nyers = readFileSync(path.join(mappa, nev));
+    const mentes = JSON.parse((nev.endsWith('.gz') ? gunzipSync(nyers) : nyers).toString());
+    assert.equal(mentes.formatum, 'penzugy-mentes');
+    assert.equal(mentes.darabszam.tarca, 2);
+    assert.deepEqual(mentes.adatok.tarca.map((t) => t.nev).sort(), ['Bank', 'Készpénz']);
+    assert.equal(mentes.darabszam.kategoria, mentes.adatok.kategoria.length);
+    assert.equal(JSON.parse(readFileSync(path.join(mappa, 'utolso.json'), 'utf8')).folyamatban, undefined);
+  });
+
+  test('E1: letöltött mentés pontos mérettel, és tömörítve visszatölthető', async () => {
+    const k = await ujEszkoz();
+    await k.szinkron(0, [['tarca', tarca('Bank')]]);
+    const le = await k.keres('mentes.php');
+    assert.equal(le.allapot, 200);
+    assert.equal(Number(le.fejlecek.get('content-length')), Buffer.byteLength(le.szoveg));
+    const mentes = JSON.parse(le.szoveg);
+    assert.equal(mentes.darabszam.tarca, 1);
+
+    // Közben új tárca jön, amit a visszatöltés töröltnek jelöl.
+    await k.szinkron(0, [['tarca', tarca('Később')]]);
+    const fej = { 'X-Requested-With': 'penzugy', 'Content-Type': 'application/json', Cookie: k.suti };
+    const vissza = await fetch(`${szerver.alap}/api/mentes.php`, {
+      method: 'POST',
+      headers: { ...fej, 'X-Tomorites': 'gzip' },
+      body: gzipSync(Buffer.from(le.szoveg)),
+    });
+    const eredmeny = await vissza.json();
+    assert.equal(vissza.status, 200, JSON.stringify(eredmeny));
+    assert.equal(eredmeny.darabszam.tarca, 1);
+    assert.equal(eredmeny.torolve, 1);
+
+    const serult = await fetch(`${szerver.alap}/api/mentes.php`, {
+      method: 'POST',
+      headers: { ...fej, 'X-Tomorites': 'gzip' },
+      body: 'nem gzip',
+    });
+    assert.equal(serult.status, 400);
   });
 });
