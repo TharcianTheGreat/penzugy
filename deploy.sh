@@ -8,6 +8,7 @@
 #   ./deploy.sh --teszt-nelkul  a tesztek kihagyása (csak ha tudod, miért)
 #
 # A hozzáférési adatok a deploy.env fájlban vannak (minta: deploy.env.minta).
+# A mentések és blokkfotók letöltése a Macre: ./lehuzas.sh
 #
 # Sorrend: előbb minden más fájl, a végén az sw.js. A tablet csak az új sw.js-ből tudja meg, hogy
 # frissítés van, és akkor már minden új fájl a helyén van. A fájlok ideiglenes néven mennek fel, és
@@ -23,53 +24,13 @@ for kapcsolo in "$@"; do
     --proba) PROBA=1 ;;
     --config) CONFIG=1 ;;
     --teszt-nelkul) TESZT=0 ;;
-    -h|--help) sed -n '2,10p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,11p' "$0"; exit 0 ;;
     *) echo "Ismeretlen kapcsoló: $kapcsolo" >&2; exit 1 ;;
   esac
 done
 
-if [[ ! -f deploy.env ]]; then
-  echo "Hiányzik a deploy.env. Másold le a deploy.env.minta fájlt, és töltsd ki." >&2
-  exit 1
-fi
-
-# A deploy.env beolvasása KULCS=érték soronként. Nem shell-szkriptként futtatjuk: így a jelszóban
-# lévő $, ", ` vagy \ jel nem okoz gondot. Az érték körüli idézőjeleket elhagyjuk.
-FTP_HOST="" FTP_USER="" FTP_PASS="" FTP_PUBLIC_DIR="" FTP_ADAT_DIR="" FTP_SSL_KOTELEZO="" APP_URL=""
-RE_SOR='^[[:space:]]*(export[[:space:]]+)?([A-Z_][A-Z0-9_]*)=(.*)$'
-RE_URES='^[[:space:]]*(#.*)?$'
-RE_KETTOS='^"(.*)"[[:space:]]*$'
-RE_EGYES="^'(.*)'[[:space:]]*\$"
-while IFS= read -r sor || [[ -n $sor ]]; do
-  sor="${sor%$'\r'}"
-  [[ $sor =~ $RE_URES ]] && continue
-  if ! [[ $sor =~ $RE_SOR ]]; then
-    echo "Érthetetlen sor a deploy.env-ben: ${sor%%=*}=…" >&2
-    exit 1
-  fi
-  kulcs="${BASH_REMATCH[2]}"
-  ertek="${BASH_REMATCH[3]}"
-  if [[ $ertek =~ $RE_KETTOS || $ertek =~ $RE_EGYES ]]; then
-    ertek="${BASH_REMATCH[1]}"
-  fi
-  case "$kulcs" in
-    FTP_HOST|FTP_USER|FTP_PASS|FTP_PUBLIC_DIR|FTP_ADAT_DIR|FTP_SSL_KOTELEZO|APP_URL) printf -v "$kulcs" '%s' "$ertek" ;;
-    *) echo "Ismeretlen beállítás a deploy.env-ben: $kulcs" >&2; exit 1 ;;
-  esac
-done < deploy.env
-
-: "${FTP_HOST:?FTP_HOST hiányzik a deploy.env-ből}"
-: "${FTP_USER:?FTP_USER hiányzik a deploy.env-ből}"
-: "${FTP_PASS:?FTP_PASS hiányzik a deploy.env-ből}"
+source bin/deploy-env.sh
 : "${FTP_PUBLIC_DIR:?FTP_PUBLIC_DIR hiányzik a deploy.env-ből}"
-: "${FTP_ADAT_DIR:?FTP_ADAT_DIR hiányzik a deploy.env-ből}"
-FTP_SSL_KOTELEZO="${FTP_SSL_KOTELEZO:-yes}"
-APP_URL="${APP_URL%/}"
-
-if ! command -v lftp >/dev/null; then
-  echo "Az lftp nincs telepítve. Telepítés: brew install lftp" >&2
-  exit 1
-fi
 
 if [[ $CONFIG == 1 && ! -f adat/config.szerver.php ]]; then
   echo "Hiányzik az adat/config.szerver.php (minta: adat/config.minta.php)." >&2
@@ -110,13 +71,6 @@ if [[ -f public/sw.js && $PROBA == 0 ]]; then
   echo "sw.js: VERZIO = $UJ_VERZIO"
 fi
 
-# Idézés az lftp parancssorához (a " és a \ jel elé \ kell).
-lftp_szoveg() {
-  local s="${1//\\/\\\\}"
-  s="${s//\"/\\\"}"
-  printf '"%s"' "$s"
-}
-
 PROBA_KAPCSOLO=""
 [[ $PROBA == 1 ]] && PROBA_KAPCSOLO="--dry-run"
 
@@ -137,14 +91,7 @@ SW_PARANCS="put public/sw.js -o $(lftp_szoveg "$FTP_PUBLIC_DIR/sw.js")"
 # A mirror nem csak az újabb fájlokat nézi, hanem a méretet is (--upload-older: a szerveren lévő,
 # újabb dátumú, de eltérő fájlt is lecseréli), így egy korábbi félbeszakadt feltöltés is kijavul.
 LFTP_PASSWORD="$FTP_PASS" lftp <<EOF
-set cmd:fail-exit yes
-set ftp:ssl-allow yes
-set ftp:ssl-force $FTP_SSL_KOTELEZO
-set ftp:ssl-protect-data $FTP_SSL_KOTELEZO
-set ssl:verify-certificate yes
-set net:max-retries 2
-set xfer:use-temp-file yes
-open --user $(lftp_szoveg "$FTP_USER") --env-password $(lftp_szoveg "$FTP_HOST")
+$(lftp_eleje)
 mirror --reverse --upload-older --verbose $PROBA_KAPCSOLO \
   --exclude-glob .DS_Store --exclude-glob sw.js \
   public/ $(lftp_szoveg "$FTP_PUBLIC_DIR")
@@ -161,7 +108,8 @@ if [[ $PROBA == 0 && -n $APP_URL ]]; then
   else
     echo "  FIGYELEM: a szerveren nem az új sw.js látszik (gyorsítótár vagy rossz FTP_PUBLIC_DIR?)" >&2
   fi
-  kod="$(curl -sS -o /dev/null -w '%{http_code}' --max-time 20 "$APP_URL/api/en.php" 2>/dev/null || true)"
+  # Az app saját fejlécével: anélkül az API szándékosan 403-at ad (D2).
+  kod="$(curl -sS -o /dev/null -w '%{http_code}' --max-time 20 -H 'X-Requested-With: penzugy' "$APP_URL/api/en.php" 2>/dev/null || true)"
   case "$kod" in
     200|401) echo "  API: válaszol ($kod)" ;;
     *) echo "  FIGYELEM: az API nem a várt módon válaszol ($kod). Nézd meg a tárhely hibanaplóját." >&2 ;;

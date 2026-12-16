@@ -428,9 +428,11 @@ penzugy/
 ├── TERV.md
 ├── FEJLESZTES.md        a fejlesztői környezet beállítása
 ├── deploy.sh            FTP-feltöltés (lftp mirror), sw.js verzióemelés
+├── lehuzas.sh           a tárhely mentéseinek és blokkfotóinak letöltése a Macre (lftp mirror)
 ├── bin/
 │   ├── migral.php       az sql/ még nem alkalmazott fájljainak futtatása
-│   └── felhasznalo.php  felhasználó létrehozása, jelszócsere (--sql: phpMyAdminhoz)
+│   ├── felhasznalo.php  felhasználó létrehozása, jelszócsere (--sql: phpMyAdminhoz)
+│   └── deploy-env.sh    a deploy.env beolvasása (a deploy.sh és a lehuzas.sh közös része)
 ├── sql/
 │   ├── 001_alap.sql     a fenti séma
 │   └── 002_alapadatok.sql  21 fő- és 24 alkategória (kiadás és bevétel), emoji ikonnal és színnel

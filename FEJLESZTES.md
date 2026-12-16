@@ -109,6 +109,13 @@ A fotók a `adat/csatolmanyok/` mappába kerülnek (a tárhelyen `penzugy_adat/c
 
 - **Napi mentés:** magától készül az `adat/mentesek/` mappába (a tárhelyen `penzugy_adat/mentesek/`), `penzugy-ÉÉÉÉ-HH-NN.json.gz` néven, amikor a szinkron változást talál. A legutóbbi 30 marad meg. Cron nem kell hozzá. A mentés a szinkronválasz elküldése után, a háttérben készül, és darabonként íródik, így sok ezer tételnél sem lassítja a szinkront, és nem fogy ki a memóriából.
 - **Kézi mentés:** Beállítások → Mentés és export → *Teljes mentés letöltése*. Ezt hetente érdemes máshová is eltenni.
+- **Mentések és blokkfotók lehúzása a Macre (hetente):** a projektmappában futtasd:
+
+  ```bash
+  ./lehuzas.sh
+  ```
+
+  A deploy.env adataival csatlakozik, és a tárhely `mentesek/` és `csatolmanyok/` mappájából letölti az új és megváltozott fájlokat a `~/Documents/Penzugy-mentesek` mappába (más hely: `MAC_MENTES_DIR` a deploy.env-ben). A Macen semmi nem törlődik, így ott a 30 napnál régebbi mentések is megmaradnak, és a Time Machine is elmenti őket. A végén ellenőrzi, hogy a mentésfájlok épek-e, és kiírja a legutóbbi napi mentés nevét. `./lehuzas.sh --proba` csak megmutatja, mit töltene le. **Ez az egyetlen hely, ahol a blokkfotók biztonsági másolata megvan** (a JSON-mentésben nincsenek benne).
 - **Visszatöltés:** ugyanott, *Mentésfájl kiválasztása…*. A letöltött `.json` és a szerver napi `.json.gz` fájlja is jó. A szerver előtte elmenti a mostani állapotot (`penzugy-visszatoltes-elott-….json.gz`, a legutóbbi 5 marad).
 - **Költözés a Macről a tárhelyre:** a Macen tölts le egy mentést, a tárhelyen lépj be, és töltsd vissza. A blokkfotókat külön kell átmásolni (`adat/csatolmanyok/` → `penzugy_adat/csatolmanyok/`).
 - Nagy mentésnél a tárhely `post_max_size` beállítása lehet a korlát (alapból általában 8–64 MB); ilyenkor a program ezt írja ki.
