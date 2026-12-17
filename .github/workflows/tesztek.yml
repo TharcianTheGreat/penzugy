@@ -1,0 +1,97 @@
+# Automatikus ellenőrzés: minden feltöltéskor (push) lefut a PHP-szintaxis-ellenőrzés és az összes teszt.
+# Két összeállításban fut: a tárhelytől elvárt legrégebbi PHP-val (8.1) és egy friss PHP-val,
+# mindkettő saját, eldobható MariaDB-adatbázissal. Valódi adathoz és jelszóhoz nem nyúl:
+# a lenti adatbázis-jelszó csak ennek az ideiglenes, a futás végén törlődő gépnek szól.
+name: Tesztek
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tesztek-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  tesztek:
+    name: PHP ${{ matrix.php }} + ${{ matrix.db }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - php: '8.1'
+            db: 'mariadb:10.6'
+          - php: '8.4'
+            db: 'mariadb:11.4'
+    services:
+      db:
+        image: ${{ matrix.db }}
+        env:
+          MARIADB_ROOT_PASSWORD: ci-root
+          MARIADB_DATABASE: penzugy_teszt
+          MARIADB_USER: penzugy
+          MARIADB_PASSWORD: ci-jelszo
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="healthcheck.sh --connect --innodb_initialized"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=30
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ matrix.php }}
+          extensions: pdo_mysql, mbstring, zlib, fileinfo
+          coverage: none
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 'lts/*'
+
+      - name: PHP-szintaxis
+        run: |
+          hiba=0
+          while IFS= read -r -d '' fajl; do
+            php -l "$fajl" >/dev/null || hiba=1
+          done < <(find public bin tests -name '*.php' -print0)
+          exit "$hiba"
+
+      - name: Teszt-beállítás
+        run: |
+          mkdir -p adat-teszt
+          cat > adat-teszt/config.php <<'PHP'
+          <?php
+          return [
+              'db' => [
+                  'host' => '127.0.0.1',
+                  'port' => 3306,
+                  'nev' => 'penzugy_teszt',
+                  'felhasznalo' => 'penzugy',
+                  'jelszo' => 'ci-jelszo',
+              ],
+              'debug' => true,
+          ];
+          PHP
+
+      - name: Tesztek
+        run: |
+          node --test tests/ 2>&1 | tee teszt.log
+          # Ha a szerveroldali tesztek kimaradnának (pl. nem találják az adatbázist), az is hiba.
+          if ! grep -q '^# skipped 0$' teszt.log; then
+            echo '::error::Egyes tesztek kimaradtak.'
+            exit 1
+          fi

@@ -425,6 +425,7 @@ Helyi projekt (a Macen):
 
 ```
 penzugy/
+├── .github/workflows/tesztek.yml   GitHub Actions: minden feltöltéskor szintaxis-ellenőrzés és az összes teszt (PHP 8.1 és friss PHP, MariaDB)
 ├── TERV.md
 ├── FEJLESZTES.md        a fejlesztői környezet beállítása
 ├── deploy.sh            FTP-feltöltés (lftp mirror), sw.js verzióemelés

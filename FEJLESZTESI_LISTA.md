@@ -28,7 +28,7 @@ Javasolt fejlesztések fontossági sorrendben. A hibák részletei a [HIBALISTA.
 | ✅ S5 | **Mentések és blokkfotók lehúzása a Macre** egy paranccsal, FTP-n. | A blokkfotók nincsenek benne a JSON-mentésben: ha a tárhely elveszik, a fotók is. A Macen a Time Machine is elmenti őket. | kicsi | ★★★ |
 | ✅ S6 | **Eszközök kezelése és jelszócsere** a Beállításokban: látszik, melyik eszköz van belépve, és egyenként kiléptethető. | Egy elveszett tablet ma nem léptethető ki (D1). | közepes | ★★ |
 | ✅ S7 | A többi fontos hiba: B1, B4, B5, B6, C1, C2, C3. | Rossz számok és kezelési csapdák. | közepes | ★★ |
-| S8 | **Automatikus ellenőrzés a GitHubon** (GitHub Actions): minden feltöltéskor lefutnak a tesztek. | Azonnal látszik, ha egy módosítás elront valamit. Privát repóhoz is van ingyenes keret. | kicsi | ★★ |
+| ✅ S8 | **Automatikus ellenőrzés a GitHubon** (GitHub Actions): minden feltöltéskor lefutnak a tesztek. | Azonnal látszik, ha egy módosítás elront valamit. Privát repóhoz is van ingyenes keret. | kicsi | ★★ |
 
 ## 2. v1.0 – Élesítés
 

@@ -168,6 +168,19 @@ PENZUGY_CONFIG="$PWD/adat-teszt/config.php" php -d memory_limit=1G tests/api/mer
 
 2026-12-11-i mérés: a napi mentés tételszámtól függetlenül kb. 3 MB. A visszatöltés a mentés JSON-méretének kb. 5,5-szeresét kéri: 10 000 tétel (6,8 MB) kb. 37 MB, 30 000 tétel (20 MB) kb. 111 MB.
 
+
+### Automatikus tesztek a GitHubon
+
+Minden `git push` után a GitHub egy ideiglenes gépen magától lefuttatja a PHP-szintaxis-ellenőrzést és az összes tesztet (`.github/workflows/tesztek.yml`), saját, eldobható adatbázissal. Két összeállításban fut: PHP 8.1-gyel (ennyit várunk el a tárhelytől) és egy friss PHP-val, így kiderül, ha egy módosítás régebbi PHP-n nem működne.
+
+Az eredmény a repó **Actions** fülén látszik (zöld pipa: minden rendben, piros X: valami elromlott). Hibánál a GitHub e-mailt is küld. Terminálból:
+
+```bash
+gh run list --limit 5
+```
+
+A futások a privát repó ingyenes havi keretéből mennek (egy futás néhány perc).
+
 ### Adatbázis-frissítés
 
 Az új `sql/` fájlokat a helyi adatbázison ez futtatja le:
