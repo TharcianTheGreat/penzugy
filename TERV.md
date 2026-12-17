@@ -33,7 +33,7 @@ A terv az alábbi feltételezésekre épül. Ha valamelyik nem igaz, csak az ér
 
 - Egy felhasználó van, a fő eszköz egy Android tablet friss Chrome-mal.
 - A tablet többnyire otthon, Wi-Fin van, de a rögzítésnek internet nélkül is működnie kell.
-- A tárhely tud PHP 8.1-et (vagy újabbat) és MySQL 5.7+ vagy MariaDB 10.3+ adatbázist (a `DATETIME(3)` miatt), és van rajta HTTPS (vagy bekapcsolható ingyenes tanúsítvány).
+- A tárhely tud PHP 8.1-et (vagy újabbat) és MySQL 5.7+ vagy MariaDB 10.3+ adatbázist (a `DATETIME(3)` miatt), és van rajta HTTPS (vagy bekapcsolható ingyenes tanúsítvány). Az automatikus tesztek PHP 8.1, 8.3 és 8.4, valamint MariaDB 10.6, MariaDB 11.4 és MySQL 8.4 alatt futnak; ennél régebbi adatbázison a program nincs kipróbálva.
 - Az alap pénznem a forint, a több pénznem a v3-ban jön.
 
 Nyitott kérdések:

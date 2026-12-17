@@ -180,6 +180,8 @@ Minden `git push` után a GitHub egy ideiglenes gépen magától lefuttatja a PH
 
 Így kiderül, ha egy módosítás régebbi PHP-n vagy a másik adatbázison nem működne. (A legfrissebb PHP-t a Mac adja: a `deploy.sh` feltöltés előtt helyben is lefuttatja a teszteket.)
 
+Tárhelyválasztásnál ezek a verziók (vagy újabbak) a biztosak. Ennél régebbi adatbázison (MariaDB 10.3–10.5, MySQL 5.7) a program elvileg működik, de nincs kipróbálva.
+
 Az eredmény a repó **Actions** fülén látszik (zöld pipa: minden rendben, piros X: valami elromlott). Hibánál a GitHub e-mailt is küld. Terminálból:
 
 ```bash
