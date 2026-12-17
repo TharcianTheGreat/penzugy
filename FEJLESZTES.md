@@ -168,10 +168,17 @@ PENZUGY_CONFIG="$PWD/adat-teszt/config.php" php -d memory_limit=1G tests/api/mer
 
 2026-12-11-i mérés: a napi mentés tételszámtól függetlenül kb. 3 MB. A visszatöltés a mentés JSON-méretének kb. 5,5-szeresét kéri: 10 000 tétel (6,8 MB) kb. 37 MB, 30 000 tétel (20 MB) kb. 111 MB.
 
-
 ### Automatikus tesztek a GitHubon
 
-Minden `git push` után a GitHub egy ideiglenes gépen magától lefuttatja a PHP-szintaxis-ellenőrzést és az összes tesztet (`.github/workflows/tesztek.yml`), saját, eldobható adatbázissal. Két összeállításban fut: PHP 8.1-gyel (ennyit várunk el a tárhelytől) és egy friss PHP-val, így kiderül, ha egy módosítás régebbi PHP-n nem működne.
+Minden `git push` után a GitHub egy ideiglenes gépen magától lefuttatja a PHP-szintaxis-ellenőrzést és az összes tesztet (`.github/workflows/tesztek.yml`), saját, eldobható adatbázissal. Három összeállításban fut, mert a tárhely még nincs kiválasztva:
+
+| PHP | Adatbázis | Miért |
+|---|---|---|
+| 8.1 | MariaDB 10.6 | a legrégebbi PHP, amit a tárhelytől elvárunk |
+| 8.4 | MariaDB 11.4 | friss PHP és friss MariaDB |
+| 8.3 | MySQL 8.4 | ha a tárhelyen nem MariaDB, hanem MySQL van |
+
+Így kiderül, ha egy módosítás régebbi PHP-n vagy a másik adatbázison nem működne. (A legfrissebb PHP-t a Mac adja: a `deploy.sh` feltöltés előtt helyben is lefuttatja a teszteket.)
 
 Az eredmény a repó **Actions** fülén látszik (zöld pipa: minden rendben, piros X: valami elromlott). Hibánál a GitHub e-mailt is küld. Terminálból:
 
@@ -179,7 +186,15 @@ Az eredmény a repó **Actions** fülén látszik (zöld pipa: minden rendben, p
 gh run list --limit 5
 ```
 
+Ha egy tesztcsoport kimaradna (például mert nem találja az adatbázist), az is hibának számít, nem csak az elbukott teszt.
+
 A futások a privát repó ingyenes havi keretéből mennek (egy futás néhány perc).
+
+**A PHP-telepítő kiegészítő frissítése:** a `shivammathur/setup-php` sorában a hosszú azonosító egy konkrét kiadást (2.41.0) rögzít. Ha egyszer frissíteni kell (például a GitHub figyelmeztet, hogy elavult), az új kiadás azonosítóját ez írja ki, és ezt kell a sorba beírni a verziószámmal együtt:
+
+```bash
+gh api repos/shivammathur/setup-php/git/ref/tags/2.41.0 -q .object.sha
+```
 
 ### Adatbázis-frissítés
 

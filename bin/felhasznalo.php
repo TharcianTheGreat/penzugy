@@ -20,8 +20,12 @@ $csak_sql = in_array('--sql', $argumentumok, true);
 $argumentumok = array_values(array_filter($argumentumok, fn ($a) => $a !== '--sql'));
 $email = mb_strtolower(trim($argumentumok[0] ?? ''));
 
+// Egyszer, még az első olvasás előtt: ha a bemenet nem terminál (pl. csővezeték), PHP 8.1-en
+// a már beolvasott, pufferelt bemenet mellett hívott stream_isatty() figyelmeztetést írna ki.
+define('TERMINALBOL', stream_isatty(STDIN));
+
 // Paraméter nélkül, terminálból futtatva az e-mail-címet is megkérdezi.
-if ($email === '' && stream_isatty(STDIN)) {
+if ($email === '' && TERMINALBOL) {
     fwrite(STDERR, 'E-mail-cím: ');
     $email = mb_strtolower(trim((string) fgets(STDIN)));
 }
@@ -34,12 +38,11 @@ if (!filter_var($email, FILTER_VALIDATE_EMAIL) || strlen($email) > 190) {
 function jelszo_bekeres(string $kerdes): string
 {
     fwrite(STDERR, $kerdes);
-    $terminal = stream_isatty(STDIN);
-    if ($terminal) {
+    if (TERMINALBOL) {
         system('stty -echo');
     }
     $jelszo = rtrim((string) fgets(STDIN), "\r\n");
-    if ($terminal) {
+    if (TERMINALBOL) {
         system('stty echo');
         fwrite(STDERR, PHP_EOL);
     }

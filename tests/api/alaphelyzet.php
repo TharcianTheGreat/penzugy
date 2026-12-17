@@ -29,6 +29,21 @@ if (basename($mappa) !== 'adat-teszt') {
     exit(1);
 }
 
+// Az előző teszt utolsó szinkronja után a szerver a háttérben még készítheti a napi mentést
+// (a válasz elküldése után fut). Megvárjuk, amíg végez, és az alaphelyzetbe állítás idejére
+// a mentés zárját mi tartjuk: így egy elkésett mentés nem írhat az új teszt mappájába.
+// (A zár a szkript végén magától felszabadul.)
+$mentes_mappa = $mappa . '/mentesek';
+if (!is_dir($mentes_mappa) && !mkdir($mentes_mappa, 0750, true) && !is_dir($mentes_mappa)) {
+    fwrite(STDERR, "A mentések mappája nem hozható létre: $mentes_mappa\n");
+    exit(1);
+}
+$zar = fopen($mentes_mappa . '/.zar', 'c');
+if ($zar === false || !flock($zar, LOCK_EX)) {
+    fwrite(STDERR, "A mentés zárja nem foglalható le.\n");
+    exit(1);
+}
+
 $pdo = db();
 $pdo->exec('SET FOREIGN_KEY_CHECKS = 0');
 foreach ($pdo->query('SHOW TABLES')->fetchAll(PDO::FETCH_COLUMN) as $tabla) {
@@ -64,7 +79,8 @@ foreach (['mentesek', 'csatolmanyok'] as $al) {
         continue;
     }
     foreach (scandir($hely) ?: [] as $f) {
-        if ($f !== '.' && $f !== '..' && is_file("$hely/$f")) {
+        // A .zar marad: épp mi tartjuk rajta a zárat, és a szerver is ugyanezt a fájlt zárolja.
+        if ($f !== '.' && $f !== '..' && $f !== '.zar' && is_file("$hely/$f")) {
             unlink("$hely/$f");
         }
     }

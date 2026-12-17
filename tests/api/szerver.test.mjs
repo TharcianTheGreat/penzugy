@@ -24,6 +24,24 @@ async function mentesreVar(mappa, feltetel, ms = 5000) {
   return [];
 }
 
+/**
+ * A szerver az állapotfájlt (utolso.json) a mentésfájl elkészülte UTÁN véglegesíti, ezért a fájl
+ * megjelenése még nem jelenti, hogy a mentés lezárult. Megvárjuk a végleges állapotot: van benne
+ * verziószám, és már nincs „folyamatban” jelzés. Időtúllépésnél null.
+ */
+async function mentesAllapotraVar(mappa, ms = 5000) {
+  for (let t = 0; t < ms; t += 50) {
+    try {
+      const allapot = JSON.parse(readFileSync(path.join(mappa, 'utolso.json'), 'utf8'));
+      if (Number.isInteger(allapot.verzio) && allapot.folyamatban === undefined) return allapot;
+    } catch {
+      // még nincs meg, vagy éppen íródik (ilyenkor egy pillanatra üres)
+    }
+    await new Promise((r) => setTimeout(r, 50));
+  }
+  return null;
+}
+
 describe('API', { skip: VAN_TESZT_DB ? false : 'nincs adat-teszt/config.php' }, () => {
   let szerver;
   let fiok;
@@ -263,9 +281,11 @@ describe('API', { skip: VAN_TESZT_DB ? false : 'nincs adat-teszt/config.php' }, 
     const mappa = path.join(ADAT_MAPPA, 'mentesek');
     const mai = await mentesreVar(mappa, (f) => /^penzugy-\d{4}-\d{2}-\d{2}\.json(\.gz)?$/.test(f));
     assert.equal(mai.length, 1);
-    // A 10 perces szünet kikapcsolása, majd visszaugrás.
-    const allapotFajl = path.join(mappa, 'utolso.json');
-    writeFileSync(allapotFajl, JSON.stringify({ ...JSON.parse(readFileSync(allapotFajl, 'utf8')), ido: 0 }));
+    // A 10 perces szünet kikapcsolása, majd visszaugrás. Előbb megvárjuk, hogy a szerver lezárja
+    // a mentést, különben a végleges állapot kiírása felülírná az alábbi módosítást.
+    const allapot = await mentesAllapotraVar(mappa);
+    assert.ok(allapot, 'a mentés állapota végleges');
+    writeFileSync(path.join(mappa, 'utolso.json'), JSON.stringify({ ...allapot, ido: 0 }));
     sql('UPDATE szinkron_szamlalo SET ertek = 1');
     await k.szinkron(0);
     await mentesreVar(mappa, (f) => f.startsWith('penzugy-visszaugras-elott-'));
@@ -389,7 +409,7 @@ describe('API', { skip: VAN_TESZT_DB ? false : 'nincs adat-teszt/config.php' }, 
     assert.equal(mentes.darabszam.tarca, 2);
     assert.deepEqual(mentes.adatok.tarca.map((t) => t.nev).sort(), ['Bank', 'Készpénz']);
     assert.equal(mentes.darabszam.kategoria, mentes.adatok.kategoria.length);
-    assert.equal(JSON.parse(readFileSync(path.join(mappa, 'utolso.json'), 'utf8')).folyamatban, undefined);
+    assert.ok(await mentesAllapotraVar(mappa), 'a mentés lezárult: az állapotfájlban nem maradt „folyamatban” jelzés');
   });
 
   test('E1: letöltött mentés pontos mérettel, és tömörítve visszatölthető', async () => {

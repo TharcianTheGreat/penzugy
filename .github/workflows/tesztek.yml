@@ -1,20 +1,16 @@
 # Automatikus ellenőrzés: minden feltöltéskor (push) lefut a PHP-szintaxis-ellenőrzés és az összes teszt.
-# Két összeállításban fut: a tárhelytől elvárt legrégebbi PHP-val (8.1) és egy friss PHP-val,
-# mindkettő saját, eldobható MariaDB-adatbázissal. Valódi adathoz és jelszóhoz nem nyúl:
-# a lenti adatbázis-jelszó csak ennek az ideiglenes, a futás végén törlődő gépnek szól.
+# Három összeállításban fut, mert a tárhely még nincs kiválasztva: a legrégebbi elvárt PHP-val (8.1),
+# egy friss PHP-val, valamint MariaDB-vel és MySQL-lel is. Mindegyik saját, eldobható adatbázist kap.
+# Valódi adathoz és jelszóhoz nem nyúl: a lenti adatbázis-jelszavak csak ennek az ideiglenes,
+# a futás végén törlődő gépnek szólnak.
 name: Tesztek
 
 on:
   push:
-  pull_request:
   workflow_dispatch:
 
 permissions:
   contents: read
-
-concurrency:
-  group: tesztek-${{ github.ref }}
-  cancel-in-progress: true
 
 defaults:
   run:
@@ -31,34 +27,44 @@ jobs:
         include:
           - php: '8.1'
             db: 'mariadb:10.6'
+            ellenorzes: 'healthcheck.sh --connect --innodb_initialized'
           - php: '8.4'
             db: 'mariadb:11.4'
+            ellenorzes: 'healthcheck.sh --connect --innodb_initialized'
+          - php: '8.3'
+            db: 'mysql:8.4'
+            ellenorzes: 'mysqladmin ping -h 127.0.0.1 -uroot -pci-root --silent'
     services:
       db:
         image: ${{ matrix.db }}
+        # A MariaDB-kép is érti a MYSQL_ kezdetű neveket.
         env:
-          MARIADB_ROOT_PASSWORD: ci-root
-          MARIADB_DATABASE: penzugy_teszt
-          MARIADB_USER: penzugy
-          MARIADB_PASSWORD: ci-jelszo
+          MYSQL_ROOT_PASSWORD: ci-root
+          MYSQL_DATABASE: penzugy_teszt
+          MYSQL_USER: penzugy
+          MYSQL_PASSWORD: ci-jelszo
         ports:
           - 3306:3306
         options: >-
-          --health-cmd="healthcheck.sh --connect --innodb_initialized"
+          --health-cmd="${{ matrix.ellenorzes }}"
           --health-interval=5s
           --health-timeout=5s
           --health-retries=30
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
-      - uses: shivammathur/setup-php@v2
+      # Külső (nem a GitHub által írt) kiegészítő, ezért egy konkrét, ellenőrzött kiadáshoz rögzítve:
+      # így a szerzője nem cserélheti ki alattunk. Frissítés: FEJLESZTES.md, „Automatikus tesztek a GitHubon”.
+      - uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # 2.41.0
         with:
           php-version: ${{ matrix.php }}
           extensions: pdo_mysql, mbstring, zlib, fileinfo
           coverage: none
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 'lts/*'
 
@@ -89,9 +95,15 @@ jobs:
 
       - name: Tesztek
         run: |
-          node --test tests/ 2>&1 | tee teszt.log
-          # Ha a szerveroldali tesztek kimaradnának (pl. nem találják az adatbázist), az is hiba.
-          if ! grep -q '^# skipped 0$' teszt.log; then
-            echo '::error::Egyes tesztek kimaradtak.'
+          # A naplóba olvasható formában, a teszt.tap fájlba gépi (TAP) formában írja az eredményt.
+          node --test \
+            --test-reporter=spec --test-reporter-destination=stdout \
+            --test-reporter=tap --test-reporter-destination=teszt.tap \
+            tests/
+          # Ha egy tesztcsoport kimaradna (pl. a szerveroldali tesztek nem találják az adatbázist),
+          # az is hiba. Az összesítő ilyenkor is „skipped 0”-t írna, a TAP-ban viszont ott a # SKIP.
+          if grep -q '# SKIP' teszt.tap; then
+            echo '::error::Egyes tesztek kimaradtak:'
+            grep '# SKIP' teszt.tap
             exit 1
           fi
