@@ -428,7 +428,7 @@ penzugy/
 ├── .github/workflows/tesztek.yml   GitHub Actions: minden feltöltéskor a tesztek.sh (PHP 8.1, 8.3 és 8.4; MariaDB és MySQL)
 ├── TERV.md
 ├── FEJLESZTES.md        a fejlesztői környezet beállítása
-├── deploy.sh            FTP-feltöltés (lftp mirror), sw.js verzióemelés
+├── deploy.sh            FTP-feltöltés (lftp mirror), sw.js verzióemelés; csak GitHubon zöld commitot tölt fel
 ├── lehuzas.sh           a tárhely mentéseinek és blokkfotóinak letöltése a Macre (lftp mirror)
 ├── tesztek.sh           az összes teszt futtatása (PHP-szintaxis + tests/); ezt hívja a deploy.sh és a GitHub is
 ├── bin/

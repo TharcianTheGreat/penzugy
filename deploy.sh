@@ -1,11 +1,18 @@
 #!/usr/bin/env bash
 # Feltöltés a tárhelyre FTP-vel (lftp).
 #
-#   ./deploy.sh               tesztek, majd a public/ mappa feltöltése, sw.js verzióemeléssel
+#   ./deploy.sh               ellenőrzések, majd a public/ mappa feltöltése, sw.js verzióemeléssel
 #   ./deploy.sh --proba       csak kiírja, mit töltene fel; semmit nem módosít
 #   ./deploy.sh --config      ezen felül feltölti az adat/config.szerver.php fájlt config.php néven,
 #                             és létrehozza az adatmappa alkönyvtárait
-#   ./deploy.sh --teszt-nelkul  a tesztek kihagyása (csak ha tudod, miért)
+#   ./deploy.sh --teszt-nelkul   a helyi tesztek kihagyása (csak ha tudod, miért)
+#   ./deploy.sh --github-nelkul  a GitHub-ellenőrzés kihagyása (csak ha tudod, miért)
+#
+# Feltöltés előtt két ellenőrzés fut:
+#   1. GitHub: a public/ mappa egyezik az utolsó committal, és ennek a commitnak a tesztjei a GitHubon
+#      zöldek (ott a tárhelyhez hasonló, régebbi PHP- és adatbázis-verziókon is futnak). Így csak
+#      olyan változat kerül élesbe, ami fent van a GitHubon, és ott átment a teszteken.
+#   2. Helyi tesztek: ./tesztek.sh.
 #
 # A hozzáférési adatok a deploy.env fájlban vannak (minta: deploy.env.minta).
 # A mentések és blokkfotók letöltése a Macre: ./lehuzas.sh
@@ -21,12 +28,14 @@ trap 'echo "Váratlan hiba a deploy.sh $LINENO. sorában: a feltöltés megszaka
 PROBA=0
 CONFIG=0
 TESZT=1
+GITHUB=1
 for kapcsolo in "$@"; do
   case "$kapcsolo" in
     --proba) PROBA=1 ;;
     --config) CONFIG=1 ;;
     --teszt-nelkul) TESZT=0 ;;
-    -h|--help) sed -n '2,11p' "$0"; exit 0 ;;
+    --github-nelkul) GITHUB=0 ;;
+    -h|--help) sed -n '2,18p' "$0"; exit 0 ;;
     *) echo "Ismeretlen kapcsoló: $kapcsolo" >&2; exit 1 ;;
   esac
 done
@@ -39,7 +48,81 @@ if [[ $CONFIG == 1 && ! -f adat/config.szerver.php ]]; then
   exit 1
 fi
 
-# Tesztek feltöltés előtt: hibás változat ne kerüljön élesbe. Ugyanaz a szkript fut, mint a GitHubon
+# Egy ellenőrzés sikertelen: élesben itt megállunk, próbánál (--proba) csak kiírjuk.
+leallas() {
+  printf '%s\n' "$@" >&2
+  if [[ $PROBA == 1 ]]; then
+    echo "(próba: élesben itt megállna a feltöltés)" >&2
+  else
+    echo "Nem töltök fel. (Az ellenőrzés kihagyása, csak ha tudod, miért: ./deploy.sh --github-nelkul)" >&2
+    exit 1
+  fi
+}
+
+# 1. GitHub: csak a GitHubon tesztelt, változatlan public/ mappa mehet fel.
+github_ellenorzes() {
+  if ! git rev-parse --git-dir >/dev/null 2>&1; then
+    leallas "A mappa nem git-tároló, így nem tudom ellenőrizni, mi van fent a GitHubon."
+    return
+  fi
+
+  # A public/ mappában nincs el nem mentett (nem commitolt) változás. Kivétel az sw.js
+  # verziószáma: azt ez a szkript emeli minden feltöltéskor.
+  local elteres sw_elteres
+  elteres="$(git status --porcelain --untracked-files=all -- public ':(exclude)public/sw.js')"
+  sw_elteres="$(git diff -U0 HEAD -- public/sw.js | grep -E '^[-+]' | grep -vE '^(\+\+\+|---) ' \
+    | grep -vE '^[-+]const VERZIO = [0-9]+;$' || true)"
+  if [[ -n $sw_elteres ]]; then
+    elteres+="${elteres:+$'\n'} M public/sw.js"
+  fi
+  if [[ -n $elteres ]]; then
+    leallas "A public/ mappában van el nem mentett (nem commitolt) változás:" "$elteres" \
+      "Előbb commitold és pushold (git add, git commit, git push), és várd meg a zöld pipát a GitHubon."
+    return
+  fi
+
+  if ! command -v gh >/dev/null; then
+    leallas "A GitHub-ellenőrzéshez a gh program kell: brew install gh, majd gh auth login"
+    return
+  fi
+  local sha rovid adat allapot eredmeny cim gh_valasz gh_hiba hiba
+  sha="$(git rev-parse HEAD)"
+  rovid="$(git rev-parse --short HEAD)"
+  # A gh válasza és figyelmeztetései (pl. új verzió érhető el) külön fájlba mennek, hogy ne keveredjenek.
+  gh_valasz="$(mktemp "${TMPDIR:-/tmp}/penzugy-deploy.XXXXXX")"
+  gh_hiba="$(mktemp "${TMPDIR:-/tmp}/penzugy-deploy.XXXXXX")"
+  if ! gh run list --commit "$sha" --workflow tesztek.yml --limit 1 \
+      --json status,conclusion,url --jq '.[] | "\(.status)|\(.conclusion)|\(.url)"' \
+      >"$gh_valasz" 2>"$gh_hiba"; then
+    hiba="$(head -5 "$gh_hiba")"
+    rm -f "$gh_valasz" "$gh_hiba"
+    leallas "Nem érem el a GitHubot:" "$hiba" \
+      "(Van internet? Be vagy jelentkezve? Ellenőrzés: gh auth status)"
+    return
+  fi
+  adat="$(head -1 "$gh_valasz")"
+  rm -f "$gh_valasz" "$gh_hiba"
+  if [[ -z $adat ]]; then
+    leallas "A mostani változat ($rovid) tesztjeit nem találom a GitHubon." \
+      "Ha még nem pusholtad: git push. Ha most pusholtad, várj egy percet, és próbáld újra."
+    return
+  fi
+  IFS='|' read -r allapot eredmeny cim <<<"$adat"
+  if [[ $allapot != completed ]]; then
+    leallas "A GitHubon még futnak a mostani változat ($rovid) tesztjei. Megvárás: gh run watch" "$cim"
+    return
+  fi
+  if [[ $eredmeny != success ]]; then
+    leallas "A GitHubon a mostani változat ($rovid) tesztjei nem mentek át ($eredmeny):" "$cim"
+    return
+  fi
+  echo "GitHub: a mostani változat ($rovid) tesztjei zöldek."
+}
+if [[ $GITHUB == 1 ]]; then
+  github_ellenorzes
+fi
+
+# 2. Helyi tesztek feltöltés előtt: hibás változat ne kerüljön élesbe. Ugyanaz a szkript fut, mint a GitHubon
 # (PHP-szintaxis, minden teszt, és hiba, ha egy tesztcsoport kimaradna).
 if [[ $TESZT == 1 && $PROBA == 0 ]]; then
   echo "Tesztek futnak…"

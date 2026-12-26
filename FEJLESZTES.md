@@ -236,7 +236,14 @@ Később elég a `./deploy.sh`.
 
 A tárhely adatbázisában phpMyAdminban sorban futtasd le az `sql/` fájlokat (SQL fül, egy fájl teljes tartalma egyben): `001_alap.sql`, `002_alapadatok.sql` (alapkategóriák), majd `003_adatbazis_azonosito.sql`. Később csak az újakat; a `sema_verzio` tábla mutatja, melyik futott már. Ha egy fájl kimarad, a szinkron „A szerver adatbázisa frissítésre vár” hibát ad.
 
-A `deploy.sh` feltöltés előtt lefuttatja a `./tesztek.sh`-t (PHP-szintaxis és minden teszt); hibánál nem tölt fel. A Mac azonban csak a saját, friss PHP-jával tesztel: azt, hogy a program a tárhely régebbi PHP-ján és MySQL-en is működik, a GitHub ellenőrzi. Ezért a sorrend: előbb `git push`, megvárni a zöld pipát a GitHubon (`gh run list --limit 1`), és csak utána `./deploy.sh`. A fájlok ideiglenes néven mennek fel, az `sw.js` utoljára. Ha a `deploy.env`-ben megadod az `APP_URL`-t, a végén ellenőrzi, hogy az új verzió elérhető-e. A `deploy.env` értékeit egyszeres idézőjelbe tedd (lásd a mintát). A fiókot a Macen így készíted el:
+A `deploy.sh` feltöltés előtt két dolgot ellenőriz, és ha valamelyik nem stimmel, nem tölt fel:
+
+1. **GitHub:** a `public/` mappában nincs el nem mentett (nem commitolt) változás, és az utolsó commit tesztjei a GitHubon zöldek. A Mac ugyanis csak a saját, friss PHP-jával tesztel; azt, hogy a program a tárhely régebbi PHP-ján és MySQL-en is működik, a GitHub ellenőrzi. Ezért a sorrend: `git commit`, `git push`, a zöld pipa megvárása (`gh run watch`), és csak utána `./deploy.sh`. Egyetlen eltérés megengedett: az `sw.js` verziószáma, mert azt maga a `deploy.sh` emeli minden feltöltéskor (ezt a változást nyugodtan commitolhatod a következő módosítással együtt). Ehhez a `gh` programnak bejelentkezve kell lennie (`gh auth status`).
+2. **Helyi tesztek:** a `./tesztek.sh` (PHP-szintaxis és minden teszt).
+
+Vészhelyzetben (például ha a GitHub nem érhető el) az első kihagyható: `./deploy.sh --github-nelkul`, a második: `./deploy.sh --teszt-nelkul`. Csak akkor használd, ha tudod, miért. A `--proba` ezeket is lefuttatja, de hibánál csak kiírja, hogy élesben megállna.
+
+A fájlok ideiglenes néven mennek fel, az `sw.js` utoljára. Ha a `deploy.env`-ben megadod az `APP_URL`-t, a végén ellenőrzi, hogy az új verzió elérhető-e. A `deploy.env` értékeit egyszeres idézőjelbe tedd (lásd a mintát). A fiókot a Macen így készíted el:
 
 ```bash
 php bin/felhasznalo.php sajat@email.hu --sql
