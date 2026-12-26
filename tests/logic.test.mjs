@@ -1,4 +1,4 @@
-// A logic/ mappa tiszta függvényeinek tesztjei. Futtatás: node --test tests/
+// A logic/ mappa tiszta függvényeinek tesztjei. Futtatás: ./tesztek.sh
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { forint, osszegBeolvasas, tagolt } from '../public/assets/js/logic/penz.js';

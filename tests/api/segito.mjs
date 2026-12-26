@@ -11,7 +11,7 @@ export const CONFIG = path.join(GYOKER, 'adat-teszt/config.php');
 export const ADAT_MAPPA = path.join(GYOKER, 'adat-teszt');
 export const VAN_TESZT_DB = existsSync(CONFIG);
 
-const PHP = process.env.PHP ?? 'php';
+export const PHP = process.env.PHP ?? 'php';
 const KORNYEZET = { ...process.env, PENZUGY_CONFIG: CONFIG };
 
 /** Üres teszt-adatbázis a sémával és egy tesztfelhasználóval. */

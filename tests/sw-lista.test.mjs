@@ -1,5 +1,5 @@
 // Ellenőrzi, hogy a service worker fájllistája (sw.js FAJLOK) pontosan a public/ app-fájljait tartalmazza.
-// Futtatás a projektmappából: node --test tests/
+// Futtatás a projektmappából: ./tesztek.sh
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, statSync, existsSync } from 'node:fs';

@@ -1,4 +1,4 @@
-// A kimenő sor tiszta függvényei és az API-hívó segéd. Futtatás: node --test tests/
+// A kimenő sor tiszta függvényei és az API-hívó segéd. Futtatás: ./tesztek.sh
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ervenyesValasz, hibasLeiras, kuldesiSorrend } from '../public/assets/js/logic/kimeno.js';

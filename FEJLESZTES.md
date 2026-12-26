@@ -20,6 +20,8 @@ brew install php mariadb lftp
 brew install --cask android-platform-tools
 ```
 
+A tesztekhez Node.js is kell (20-as vagy újabb). Ezen a Macen már van telepítve (az `nvm` mappájában); a `tesztek.sh` akkor is megtalálja, ha a Terminálban a `node` parancs nem érhető el. Új gépen: `brew install node`.
+
 ## 2. Helyi adatbázis
 
 ```bash
@@ -123,8 +125,12 @@ A fotók a `adat/csatolmanyok/` mappába kerülnek (a tárhelyen `penzugy_adat/c
 ## Tesztek
 
 ```bash
-node --test tests/
+./tesztek.sh
 ```
+
+Ez egyszerre ellenőrzi a PHP-fájlok szintaxisát és lefuttatja az összes tesztet; a végén kiírja, hogy „Minden teszt rendben”, vagy azt, hogy mi a hiba. Hibának számít az is, ha egy tesztcsoport kimarad (például a szerveroldali tesztek, mert nincs meg a lenti beállítófájl). Ugyanez a szkript fut a `deploy.sh`-ban feltöltés előtt és a GitHubon is, így mindenhol ugyanazt jelenti, hogy a tesztek rendben vannak. A `./tesztek.sh --rovid` csak az eredményt írja ki.
+
+Ne a `node --test tests/` parancsot használd: az a Node egyes verzióin nem működik (a 24-esen hibát ad), és az összesítő formátuma is verziónként más. Egyetlen tesztfájl futtatása viszont mindenhol megy, például: `node --test tests/logic.test.mjs`.
 
 Új JS-fájlnál a `public/sw.js` `FAJLOK` listáját is bővíteni kell, különben ez a teszt hibát jelez (és a fájl offline nem töltődne be).
 
@@ -146,7 +152,7 @@ $cfg['debug'] = true;
 return $cfg;
 ```
 
-Ha ez a fájl nincs meg, a szerveroldali tesztek kimaradnak. Ha megvan, de nem fut a helyi adatbázis, a tesztek hibát jeleznek (indítás: `brew services start mariadb`).
+Ha ez a fájl nincs meg, a szerveroldali tesztek kimaradnak, és a `tesztek.sh` ezt hibának veszi (így a `deploy.sh` sem tölt fel). Ha megvan, de nem fut a helyi adatbázis, a tesztek hibát jeleznek (indítás: `brew services start mariadb`).
 
 Böngészős próba a teszt-adatbázissal (másik porton, így a 8000-es port helyi adataihoz sem nyúl):
 
@@ -170,7 +176,7 @@ PENZUGY_CONFIG="$PWD/adat-teszt/config.php" php -d memory_limit=1G tests/api/mer
 
 ### Automatikus tesztek a GitHubon
 
-Minden `git push` után a GitHub egy ideiglenes gépen magától lefuttatja a PHP-szintaxis-ellenőrzést és az összes tesztet (`.github/workflows/tesztek.yml`), saját, eldobható adatbázissal. Három összeállításban fut, mert a tárhely még nincs kiválasztva:
+Minden `git push` után a GitHub egy ideiglenes gépen magától lefuttatja a `./tesztek.sh`-t (`.github/workflows/tesztek.yml`), saját, eldobható adatbázissal és 26-os Node-dal. Három összeállításban fut, mert a tárhely még nincs kiválasztva:
 
 | PHP | Adatbázis | Miért |
 |---|---|---|
@@ -187,8 +193,6 @@ Az eredmény a repó **Actions** fülén látszik (zöld pipa: minden rendben, p
 ```bash
 gh run list --limit 5
 ```
-
-Ha egy tesztcsoport kimaradna (például mert nem találja az adatbázist), az is hibának számít, nem csak az elbukott teszt.
 
 A futások a privát repó ingyenes havi keretéből mennek (egy futás néhány perc).
 
@@ -232,7 +236,7 @@ Később elég a `./deploy.sh`.
 
 A tárhely adatbázisában phpMyAdminban sorban futtasd le az `sql/` fájlokat (SQL fül, egy fájl teljes tartalma egyben): `001_alap.sql`, `002_alapadatok.sql` (alapkategóriák), majd `003_adatbazis_azonosito.sql`. Később csak az újakat; a `sema_verzio` tábla mutatja, melyik futott már. Ha egy fájl kimarad, a szinkron „A szerver adatbázisa frissítésre vár” hibát ad.
 
-A `deploy.sh` feltöltés előtt lefuttatja a teszteket (és a PHP-fájlok szintaxis-ellenőrzését); hibánál nem tölt fel. A fájlok ideiglenes néven mennek fel, az `sw.js` utoljára. Ha a `deploy.env`-ben megadod az `APP_URL`-t, a végén ellenőrzi, hogy az új verzió elérhető-e. A `deploy.env` értékeit egyszeres idézőjelbe tedd (lásd a mintát). A fiókot a Macen így készíted el:
+A `deploy.sh` feltöltés előtt lefuttatja a `./tesztek.sh`-t (PHP-szintaxis és minden teszt); hibánál nem tölt fel. A Mac azonban csak a saját, friss PHP-jával tesztel: azt, hogy a program a tárhely régebbi PHP-ján és MySQL-en is működik, a GitHub ellenőrzi. Ezért a sorrend: előbb `git push`, megvárni a zöld pipát a GitHubon (`gh run list --limit 1`), és csak utána `./deploy.sh`. A fájlok ideiglenes néven mennek fel, az `sw.js` utoljára. Ha a `deploy.env`-ben megadod az `APP_URL`-t, a végén ellenőrzi, hogy az új verzió elérhető-e. A `deploy.env` értékeit egyszeres idézőjelbe tedd (lásd a mintát). A fiókot a Macen így készíted el:
 
 ```bash
 php bin/felhasznalo.php sajat@email.hu --sql

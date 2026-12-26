@@ -74,9 +74,15 @@ function adat_mappa(): string
 /** Igaz, ha az adatmappa a webgyökéren belül van (ott csak a .htaccess védi). */
 function adat_mappa_webgyokerben(?string $mappa = null): bool
 {
-    $gyoker = realpath((string) ($_SERVER['DOCUMENT_ROOT'] ?? ''));
+    // Parancssorból futtatva nincs webgyökér. (Üres útvonalra a realpath() az aktuális mappát adná
+    // vissza, és a program feleslegesen védőfájlokat írna az adatmappába.)
+    $nyers = (string) ($_SERVER['DOCUMENT_ROOT'] ?? '');
+    if ($nyers === '') {
+        return false;
+    }
+    $gyoker = realpath($nyers);
     $mappa = realpath($mappa ?? adat_mappa());
-    if ($gyoker === false || $gyoker === '' || $mappa === false) {
+    if ($gyoker === false || $mappa === false) {
         return false;
     }
     return $mappa === $gyoker || str_starts_with($mappa . DIRECTORY_SEPARATOR, rtrim($gyoker, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR);

@@ -13,8 +13,10 @@
 # Sorrend: előbb minden más fájl, a végén az sw.js. A tablet csak az új sw.js-ből tudja meg, hogy
 # frissítés van, és akkor már minden új fájl a helyén van. A fájlok ideiglenes néven mennek fel, és
 # csak a teljes átvitel után kapják meg a végleges nevüket, így félbeszakadt feltöltés nem marad élesben.
-set -euo pipefail
+set -Eeuo pipefail
 cd "$(dirname "$0")"
+# Ha egy parancs váratlanul hibázik, ne álljon meg szó nélkül a szkript.
+trap 'echo "Váratlan hiba a deploy.sh $LINENO. sorában: a feltöltés megszakadt." >&2' ERR
 
 PROBA=0
 CONFIG=0
@@ -37,30 +39,16 @@ if [[ $CONFIG == 1 && ! -f adat/config.szerver.php ]]; then
   exit 1
 fi
 
-# Tesztek feltöltés előtt: hibás változat ne kerüljön élesbe.
+# Tesztek feltöltés előtt: hibás változat ne kerüljön élesbe. Ugyanaz a szkript fut, mint a GitHubon
+# (PHP-szintaxis, minden teszt, és hiba, ha egy tesztcsoport kimaradna).
 if [[ $TESZT == 1 && $PROBA == 0 ]]; then
-  if ! command -v node >/dev/null; then
-    echo "A tesztekhez Node.js kell (brew install node). Kihagyás: ./deploy.sh --teszt-nelkul" >&2
-    exit 1
-  fi
-  if command -v php >/dev/null; then
-    while IFS= read -r -d '' fajl; do
-      if ! php -l "$fajl" >/dev/null 2>&1; then
-        php -l "$fajl" >&2 || true
-        echo "PHP-szintaxishiba: nem töltök fel." >&2
-        exit 1
-      fi
-    done < <(find public -name '*.php' -print0)
-  fi
   echo "Tesztek futnak…"
-  if ! kimenet="$(node --test tests/ 2>&1)"; then
-    printf '%s\n' "$kimenet" | grep -E 'not ok|Error|expected|actual' | head -30 >&2 || true
-    echo "A tesztek nem futottak le hibátlanul: nem töltök fel. Részletek: node --test tests/" >&2
+  if ! ./tesztek.sh --rovid; then
+    echo "Nem töltök fel. Részletek: ./tesztek.sh" >&2
     echo "(Ha a szerveroldali tesztek azért buknak, mert nem fut a helyi adatbázis: brew services start mariadb)" >&2
+    echo "(A tesztek kihagyása, csak ha tudod, miért: ./deploy.sh --teszt-nelkul)" >&2
     exit 1
   fi
-  printf '%s\n' "$kimenet" | grep -E '^# (pass|fail|skipped)' | tr '\n' ' '
-  echo
 fi
 
 # A service worker verziószámának emelése, hogy a tablet észrevegye az új verziót.

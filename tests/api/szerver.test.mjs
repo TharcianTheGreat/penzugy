@@ -1,4 +1,4 @@
-// Szerveroldali (API-) tesztek egy külön teszt-adatbázison. Futtatás: node --test tests/
+// Szerveroldali (API-) tesztek egy külön teszt-adatbázison. Futtatás: ./tesztek.sh
 // Ha nincs adat-teszt/config.php, kimaradnak (beállítás: FEJLESZTES.md, „Szerveroldali tesztek”).
 import { after, before, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -7,7 +7,7 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import {
-  ADAT_MAPPA, CONFIG, GYOKER, Kliens, VAN_TESZT_DB, alaphelyzet, bolt, cimke, ido, kategoria, phpSzkript, sql, szerverInditasa, tarca,
+  ADAT_MAPPA, CONFIG, GYOKER, Kliens, PHP, VAN_TESZT_DB, alaphelyzet, bolt, cimke, ido, kategoria, phpSzkript, sql, szerverInditasa, tarca,
   tranzakcio, uuid,
 } from './segito.mjs';
 
@@ -362,7 +362,7 @@ describe('API', { skip: VAN_TESZT_DB ? false : 'nincs adat-teszt/config.php' }, 
   test('D1: jelszócsere után minden eszköz kilép', async () => {
     const tablet = await ujEszkoz();
     const ujJelszo = 'uj-teszt-jelszo-456';
-    const ki = execFileSync('php', [path.join(GYOKER, 'bin/felhasznalo.php'), fiok.email], {
+    const ki = execFileSync(PHP, [path.join(GYOKER, 'bin/felhasznalo.php'), fiok.email], {
       env: { ...process.env, PENZUGY_CONFIG: CONFIG },
       input: `${ujJelszo}\n${ujJelszo}\n`,
     }).toString();
@@ -377,22 +377,32 @@ describe('API', { skip: VAN_TESZT_DB ? false : 'nincs adat-teszt/config.php' }, 
   test('D3: webgyökéren belüli adatmappánál a program létrehozza a tiltó .htaccess-t', () => {
     const htaccess = path.join(ADAT_MAPPA, '.htaccess');
     const index = path.join(ADAT_MAPPA, 'index.html');
-    // Csak a teszt által létrehozott fájlokat töröljük a végén.
-    const torlendo = [htaccess, index].filter((f) => !existsSync(f));
+    // Mindig tiszta lappal: egy korábbi futásból megmaradt fájl mellé a program nem írna újat,
+    // és a teszt a régi tartalmat ellenőrizné. (Az adat-teszt mappa csak a teszteké.)
+    const torles = () => {
+      for (const f of [htaccess, index]) {
+        try {
+          unlinkSync(f);
+        } catch {
+          // nincs ilyen fájl
+        }
+      }
+    };
+    torles();
     try {
+      // Parancssorból (webgyökér nélkül) a program nem ír védőfájlokat az adatmappába.
+      const nelkul = phpSzkript('tests/api/webgyoker.php', 'gyoker-nelkul');
+      assert.equal(nelkul.webgyokerben, false);
+      assert.equal(nelkul.htaccess, null);
+      assert.equal(nelkul.index, false);
+      // Webgyökéren belül viszont létrehozza őket.
       const e = phpSzkript('tests/api/webgyoker.php');
       assert.equal(e.webgyokerben, true);
       assert.match(e.htaccess, /Require all denied/);
       assert.match(e.htaccess, /Deny from all/);
       assert.equal(e.index, true);
     } finally {
-      for (const f of torlendo) {
-        try {
-          unlinkSync(f);
-        } catch {
-          // nem jött létre
-        }
-      }
+      torles();
     }
   });
   test('E1: a napi mentés a válasz után, darabonként készül, és érvényes, tömörített JSON', async () => {

@@ -66,15 +66,8 @@ jobs:
 
       - uses: actions/setup-node@v7
         with:
-          node-version: 'lts/*'
-
-      - name: PHP-szintaxis
-        run: |
-          hiba=0
-          while IFS= read -r -d '' fajl; do
-            php -l "$fajl" >/dev/null || hiba=1
-          done < <(find public bin tests -name '*.php' -print0)
-          exit "$hiba"
+          # Rögzített főverzió: a GitHub így nem vált magától újabb Node-ra.
+          node-version: '26'
 
       - name: Teszt-beállítás
         run: |
@@ -94,16 +87,6 @@ jobs:
           PHP
 
       - name: Tesztek
-        run: |
-          # A naplóba olvasható formában, a teszt.tap fájlba gépi (TAP) formában írja az eredményt.
-          node --test \
-            --test-reporter=spec --test-reporter-destination=stdout \
-            --test-reporter=tap --test-reporter-destination=teszt.tap \
-            tests/
-          # Ha egy tesztcsoport kimaradna (pl. a szerveroldali tesztek nem találják az adatbázist),
-          # az is hiba. Az összesítő ilyenkor is „skipped 0”-t írna, a TAP-ban viszont ott a # SKIP.
-          if grep -q '# SKIP' teszt.tap; then
-            echo '::error::Egyes tesztek kimaradtak:'
-            grep '# SKIP' teszt.tap
-            exit 1
-          fi
+        # Ugyanaz a szkript, amit a Macen a deploy.sh is futtat feltöltés előtt: PHP-szintaxis,
+        # minden teszt, és hiba, ha egy tesztcsoport kimaradna (pl. nem találná az adatbázist).
+        run: ./tesztek.sh

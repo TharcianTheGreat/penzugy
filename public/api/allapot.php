@@ -12,7 +12,7 @@ metodus('GET');
 belepes_kotelezo();
 
 $bovitmenyek = [];
-foreach (['pdo_mysql', 'fileinfo', 'json', 'mbstring'] as $b) {
+foreach (['pdo_mysql', 'fileinfo', 'json', 'mbstring', 'ctype'] as $b) {
     $bovitmenyek[$b] = extension_loaded($b);
 }
 

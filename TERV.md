@@ -425,11 +425,12 @@ Helyi projekt (a Macen):
 
 ```
 penzugy/
-├── .github/workflows/tesztek.yml   GitHub Actions: minden feltöltéskor szintaxis-ellenőrzés és az összes teszt (PHP 8.1, 8.3 és 8.4; MariaDB és MySQL)
+├── .github/workflows/tesztek.yml   GitHub Actions: minden feltöltéskor a tesztek.sh (PHP 8.1, 8.3 és 8.4; MariaDB és MySQL)
 ├── TERV.md
 ├── FEJLESZTES.md        a fejlesztői környezet beállítása
 ├── deploy.sh            FTP-feltöltés (lftp mirror), sw.js verzióemelés
 ├── lehuzas.sh           a tárhely mentéseinek és blokkfotóinak letöltése a Macre (lftp mirror)
+├── tesztek.sh           az összes teszt futtatása (PHP-szintaxis + tests/); ezt hívja a deploy.sh és a GitHub is
 ├── bin/
 │   ├── migral.php       az sql/ még nem alkalmazott fájljainak futtatása
 │   ├── felhasznalo.php  felhasználó létrehozása, jelszócsere (--sql: phpMyAdminhoz)
@@ -437,7 +438,7 @@ penzugy/
 ├── sql/
 │   ├── 001_alap.sql     a fenti séma
 │   └── 002_alapadatok.sql  21 fő- és 24 alkategória (kiadás és bevétel), emoji ikonnal és színnel
-├── tests/               node --test tests/ – a logic/ függvényei (logic.test.mjs) és az sw.js fájllistája
+├── tests/               ./tesztek.sh – a logic/ függvényei, az sw.js fájllistája és a szerveroldali (API-) tesztek
 ├── public/              → public_html/penzugy/
 └── adat/                → penzugy_adat/
 ```
