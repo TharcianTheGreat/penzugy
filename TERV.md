@@ -400,8 +400,9 @@ Minden létrehozás, módosítás és törlés a szinkron-végponton keresztül 
 
 | Végpont | Módszer | Mit csinál |
 | --- | --- | --- |
-| `/api/belepes.php` | POST | E-mail és jelszó alapján beléptet, és tartós eszköztokent ad a tabletnek |
+| `/api/belepes.php` | POST | E-mail és jelszó (bekapcsolt kétlépcsős belépésnél a hitelesítő app kódja vagy tartalékkód is) alapján beléptet, és tartós eszköztokent ad. Kód nélkül, helyes jelszónál 401 és `kell_kod: true` |
 | `/api/kilepes.php` | POST | Visszavonja az eszköztokent |
+| `/api/ketlepcsos.php` | GET / POST | A kétlépcsős belépés állapota, bekapcsolása (jelszó → titok és QR-kód → az app első kódjával megerősítés → 10 tartalékkód), új tartalékkódok, kikapcsolás (jelszó + kód) |
 | `/api/eszkozok.php` | GET / POST | A fiókba belépett eszközök listája; POST `{id}` egy másik eszközt, `{mindenMas: true}` minden más eszközt kiléptet (pl. elveszett tablet) |
 | `/api/en.php` | GET | A belépett felhasználó adatai, vagy 401; az app ezzel dönti el, kell-e a belépő képernyő |
 | `/api/allapot.php` | GET | Szerverállapot (PHP, bővítmények, adatbázis, HTTPS, óraeltérés), csak belépve |
@@ -433,11 +434,13 @@ penzugy/
 ├── tesztek.sh           az összes teszt futtatása (PHP-szintaxis + tests/); ezt hívja a deploy.sh és a GitHub is
 ├── bin/
 │   ├── migral.php       az sql/ még nem alkalmazott fájljainak futtatása
-│   ├── felhasznalo.php  felhasználó létrehozása, jelszócsere (--sql: phpMyAdminhoz)
+│   ├── felhasznalo.php  felhasználó létrehozása, jelszócsere, a kétlépcsős belépés vészkikapcsolása (--sql: phpMyAdminhoz)
 │   └── deploy-env.sh    a deploy.env beolvasása (a deploy.sh és a lehuzas.sh közös része)
 ├── sql/
 │   ├── 001_alap.sql     a fenti séma
-│   └── 002_alapadatok.sql  21 fő- és 24 alkategória (kiadás és bevétel), emoji ikonnal és színnel
+│   ├── 002_alapadatok.sql  21 fő- és 24 alkategória (kiadás és bevétel), emoji ikonnal és színnel
+│   ├── 003_adatbazis_azonosito.sql  az adatbázis saját azonosítója (visszaugrás felismerése)
+│   └── 004_ketlepcsos.sql  kétlépcsős belépés: TOTP-titok, tartalékkódok, hibás kódok számlálása
 ├── tests/               ./tesztek.sh – a logic/ függvényei, az sw.js fájllistája és a szerveroldali (API-) tesztek
 ├── public/              → public_html/penzugy/
 └── adat/                → penzugy_adat/
@@ -472,21 +475,25 @@ public_html/penzugy/
 │   │   │   ├── rogzites.js    maradékszámítás, számbillentyűzet, ellenőrzés, rekord ↔ űrlap, dátumok, javaslatok
 │   │   │   ├── szures.js      időszakok, szűrés (bontássor-, fizetésszintű összegekkel), összesítés, napi csoportok
 │   │   │   ├── torzsadat.js   rendezés (magyar ábécé), kategóriafa, névellenőrzés, tárcatípusok, színek, ikonok
-│   │   │   └── egyenleg.js    tárcaegyenlegek, havi költés kategóriánként, arányos szétosztás csoportra
+│   │   │   ├── egyenleg.js    tárcaegyenlegek, havi költés kategóriánként, arányos szétosztás csoportra
+│   │   │   └── qr.js          QR-kód készítése (a hitelesítő app beállításához), külső könyvtár nélkül
 │   │   ├── components/  navigáció, két panel, fejléc, ikonok, frissítési sáv, urlap.js (mezők, chipek,
 │   │   │                szín-, ikonválasztó, kapcsoló), kategoria-racs.js, tarca-valaszto.js,
 │   │   │                szambillentyuzet.js, bolt-valaszto.js, datum-valaszto.js, uzenet.js (visszajelzés),
 │   │   │                pin-zar.js (zárképernyő)
 │   │   └── screens/     belepes, attekinto (utolsó 10 tétel), rogzites, atvezetes, lista (szűrőpanellel),
-│   │                    reszletek, beallitasok, biztonsag (mentés, export, PIN kártyái),
+│   │                    reszletek, beallitasok, biztonsag (mentés, export, kétlépcsős belépés, PIN kártyái),
 │   │                    torzsadat.js + torzsadat/ (kategoriak, tarcak, csoportok, boltok, cimkek, kozos)
 │   ├── lib/             preact 10.29.8, htm 3.1.1, idb 8.0.4 (később chart.js) – helyben, verziók a VERZIOK.txt-ben
 │   └── icons/
 └── api/
     ├── _bootstrap.php   adatbázis-kapcsolat, jogosultság, CSRF-ellenőrzés, JSON-válasz
+    ├── _hitelesites.php próbálkozási korlát, TOTP-kód (RFC 6238), tartalékkódok
     ├── _szinkron.php    mezőszabályok, üzleti ellenőrzések, mentés verziószámmal, letöltés lapozva
     ├── _mentes.php      teljes JSON-mentés, napi automatikus mentés, visszatöltés
     ├── belepes.php
+    ├── ketlepcsos.php
+    ├── eszkozok.php
     ├── kilepes.php
     ├── en.php
     ├── allapot.php
@@ -526,6 +533,7 @@ Pénzügyi adatról van szó, ezért a belépés, a titkosított kapcsolat és a
 
 - **HTTPS:** csak titkosított kapcsolat. A service worker és a telepíthetőség HTTPS nélkül amúgy sem működik (kivéve a `localhost`-ot fejlesztéskor).
 - **Jelszó:** `password_hash` és `password_verify`; 5 hibás próbálkozás után 15 perc szünet, a `belepes_probalkozas` tábla alapján.
+- **Kétlépcsős belépés (bekapcsolható):** új eszközön a jelszó mellé egy hitelesítő app 6 jegyű kódja (TOTP, RFC 6238: HMAC-SHA1, 30 másodperc, ±30 mp óraeltérés) vagy egy egyszer használható tartalékkód (10 db, a szerveren csak SHA-256 hash-ük). Egy elfogadott kód másodszor nem jó. A hibás kódok a 15 perces korlátba is beleszámítanak, és fiókonként naponta legfeljebb 20 lehet, így a jelszót ismerő támadó sem próbálgathat. A bekapcsolás és az új tartalékkód jelszót, a kikapcsolás jelszót és kódot kér. A titkot a hitelesítő app QR-kódból olvassa be; a QR-kódot az app maga rajzolja, a titok nem megy külső szolgáltatáshoz.
 - **Eszköztoken:** véletlen 32 bájt, a szerveren csak a SHA-256 hash-e tárolódik, és visszavonható. A lejárat gördülő: minden használattal (naponta legfeljebb egyszer) újra 90 napra tolódik, így csak a 90 napig nem használt eszköz lép ki magától. `HttpOnly`, `Secure`, `SameSite=Strict` sütiben utazik.
 - **CSRF:** a `SameSite=Strict` mellett a szerver minden módosító kérésnél megköveteli az `X-Requested-With` fejlécet és a JSON tartalomtípust.
 - **PIN-zár a tableten:** indításkor és 5 perc tétlenség után 4–6 jegyű PIN-kód. Ez csak a helyi felületet védi, ha más is használja a tabletet.

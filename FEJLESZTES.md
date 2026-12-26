@@ -234,7 +234,7 @@ Ha a lista jónak tűnik, az első feltöltés a konfigurációval együtt:
 
 Később elég a `./deploy.sh`.
 
-A tárhely adatbázisában phpMyAdminban sorban futtasd le az `sql/` fájlokat (SQL fül, egy fájl teljes tartalma egyben): `001_alap.sql`, `002_alapadatok.sql` (alapkategóriák), majd `003_adatbazis_azonosito.sql`. Később csak az újakat; a `sema_verzio` tábla mutatja, melyik futott már. Ha egy fájl kimarad, a szinkron „A szerver adatbázisa frissítésre vár” hibát ad.
+A tárhely adatbázisában phpMyAdminban sorban futtasd le az `sql/` fájlokat (SQL fül, egy fájl teljes tartalma egyben): `001_alap.sql`, `002_alapadatok.sql` (alapkategóriák), `003_adatbazis_azonosito.sql`, majd `004_ketlepcsos.sql` (kétlépcsős belépés). Később csak az újakat; a `sema_verzio` tábla mutatja, melyik futott már. Ha egy fájl kimarad, a szinkron „A szerver adatbázisa frissítésre vár” hibát ad.
 
 A `deploy.sh` feltöltés előtt két dolgot ellenőriz, és ha valamelyik nem stimmel, nem tölt fel:
 
@@ -252,6 +252,20 @@ php bin/felhasznalo.php sajat@email.hu --sql
 A kiírt két utasítást (`INSERT` és `UPDATE`) szintén phpMyAdminban futtasd le. Ugyanígy cserélhetsz jelszót is: ilyenkor minden eszköz kilép, és mindenhol újra be kell lépni.
 
 **Elveszett vagy ellopott tablet:** egy másik eszközön lépj be, és a Beállítások / Belépett eszközök résznél léptesd ki. Ha nincs másik eszközöd, cserélj jelszót a fenti módon: az minden eszközt kiléptet.
+
+### Kétlépcsős belépés
+
+A Beállítások / Kétlépcsős belépés résznél kapcsolható be (jelszó, majd a QR-kód beolvasása egy hitelesítő appal, pl. Google vagy Microsoft Authenticator). Utána új eszközön a jelszó mellé az app 6 jegyű kódja is kell; a már belépett eszközök belépve maradnak. Bekapcsoláskor 10 tartalékkód jelenik meg: ezeket írd fel vagy nyomtasd ki, és tedd el biztos helyre. Mindegyik egyszer használható, ha nincs nálad a telefon.
+
+Ha a telefon és a tartalékkódok is elvesztek, a Macen ez kiírja a kikapcsoláshoz szükséges két SQL-utasítást, amit a tárhely phpMyAdminjában kell lefuttatni (a jelszó nem változik):
+
+```bash
+php bin/felhasznalo.php sajat@email.hu --ketlepcsos-ki --sql
+```
+
+(Helyben `--sql` nélkül közvetlenül kikapcsolja.) Utána belépve újra bekapcsolhatod, új telefonnal.
+
+Fontos: a kódok a telefon órájához igazodnak. Ha a kódot a program nem fogadja el, nézd meg, hogy a telefonon be van-e kapcsolva az automatikus időbeállítás.
 
 ## Kész, ha
 

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'preact/hooks';
 import { html } from '../html.js';
 import { api } from '../api.js';
 import { Fejlec } from '../components/elrendezes.js';
-import { MentesKartya, PinKartya } from './biztonsag.js';
+import { KetlepcsosKartya, MentesKartya, PinKartya } from './biztonsag.js';
 import { programVerzio } from '../sw-kliens.js';
 import { useSzinkron } from '../adat.js';
 import { hibasakEldobasa, hibasakUjraprobalasa, szinkron } from '../sync.js';
@@ -141,7 +141,7 @@ function EszkozokKartya({ offline }) {
       <h2>Belépett eszközök</h2>
       <p class="halvany">
         Ha egy eszköz elveszett vagy már nem használod, itt kiléptetheted. A következő kérésénél kilép, és csak
-        e-mail-címmel és jelszóval léphet be újra.
+        e-mail-címmel és jelszóval (bekapcsolt kétlépcsős belépésnél a kóddal is) léphet be újra.
       </p>
       ${lista &&
       html`<ul class="adatlista">
@@ -262,6 +262,7 @@ export function BeallitasokKepernyo({ email, offline, onKilepes }) {
         </section>
         <${SzinkronKartya} />
         <${EszkozokKartya} offline=${offline} />
+        <${KetlepcsosKartya} offline=${offline} />
         <${MentesKartya} />
         <${PinKartya} />
         <div class="szeles"><${Rendszerallapot} /></div>

@@ -1021,3 +1021,33 @@ h2 { font-size: 1rem; }
 .pin-elfelejtett { margin-top: 16px; border: 0; background: none; color: var(--halvany); font-size: .9375rem; }
 .pin-segitseg { margin-top: 16px; text-align: left; }
 .pin-segitseg p { margin: 0 0 8px; }
+
+/* Kétlépcsős belépés ----------------------------------------------------------------- */
+
+.ketlepcsos-urlap,
+.ketlepcsos-beallitas { display: grid; gap: 12px; max-width: 440px; margin-top: 12px; }
+.ketlepcsos-urlap p { margin: 0; }
+.lepesek { display: grid; gap: 16px; margin: 0; padding-left: 1.3em; }
+.lepesek p { margin: 6px 0 0; }
+.lepesek .mezo { margin-top: 8px; }
+.qr-kod {
+  display: block;
+  width: min(240px, 72vw);
+  height: auto;
+  margin: 12px 0 4px;
+  border-radius: 8px;
+  border: 1px solid var(--vonal);
+}
+.mezo input.kod-mezo { font-variant-numeric: tabular-nums; letter-spacing: .2em; font-size: 1.25rem; }
+.titok { font-size: 1rem; letter-spacing: .04em; word-break: break-word; user-select: all; }
+.tartalekkodok {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(9.5em, 1fr));
+  gap: 6px 16px;
+  margin: 10px 0 0;
+  padding-left: 1.8em;
+  font-size: 1.0625rem;
+}
+.jelolo { display: flex; align-items: center; gap: 10px; min-height: var(--erintes); margin-top: 8px; }
+.jelolo input { width: 22px; height: 22px; accent-color: var(--fo); }
+.gombsor.kozepre { justify-content: center; }

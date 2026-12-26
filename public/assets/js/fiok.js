@@ -27,16 +27,21 @@ export async function fiokEllenorzes() {
   };
 }
 
-export async function belepes(email, jelszo, eszkozNev) {
+/**
+ * Belépés. Ha a fiókban be van kapcsolva a kétlépcsős belépés, az első (kód nélküli) kérésre
+ * kellKod: true a válasz: ekkor a hitelesítő app kódjával (vagy tartalékkóddal) újra kell küldeni.
+ * @returns {Promise<{ok: true, email: string, tartalekMaradt: number|null} | {ok: false, uzenet: string, kellKod: boolean}>}
+ */
+export async function belepes(email, jelszo, eszkozNev, kod = '') {
   const { allapot, adat } = await api('belepes.php', {
     metodus: 'POST',
-    adat: { email, jelszo, eszkoz_nev: eszkozNev },
+    adat: { email, jelszo, eszkoz_nev: eszkozNev, ...(kod ? { kod } : {}) },
   });
   if (allapot === 200) {
     helyiIr('email', adat.felhasznalo.email);
-    return { ok: true, email: adat.felhasznalo.email };
+    return { ok: true, email: adat.felhasznalo.email, tartalekMaradt: adat.tartalek_maradt ?? null };
   }
-  return { ok: false, uzenet: adat.hiba ?? 'A belépés nem sikerült.' };
+  return { ok: false, uzenet: adat.hiba ?? 'A belépés nem sikerült.', kellKod: adat.kell_kod === true };
 }
 
 export async function kilepes() {

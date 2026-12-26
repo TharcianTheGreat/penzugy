@@ -6,6 +6,9 @@
  *   php bin/felhasznalo.php email@cim.hu          a helyi adatbázisba írja
  *   php bin/felhasznalo.php email@cim.hu --sql    csak kiír egy SQL-utasítást, amit a tárhely
  *                                                 phpMyAdminjában kell lefuttatni
+ *   php bin/felhasznalo.php email@cim.hu --ketlepcsos-ki [--sql]
+ *        a kétlépcsős belépés kikapcsolása (ha a telefon és a tartalékkódok is elvesztek);
+ *        jelszót nem kér, a jelszó nem változik
  */
 declare(strict_types=1);
 
@@ -17,7 +20,8 @@ restore_exception_handler();
 
 $argumentumok = array_slice($argv, 1);
 $csak_sql = in_array('--sql', $argumentumok, true);
-$argumentumok = array_values(array_filter($argumentumok, fn ($a) => $a !== '--sql'));
+$ketlepcsos_ki = in_array('--ketlepcsos-ki', $argumentumok, true);
+$argumentumok = array_values(array_filter($argumentumok, fn ($a) => $a !== '--sql' && $a !== '--ketlepcsos-ki'));
 $email = mb_strtolower(trim($argumentumok[0] ?? ''));
 
 // Egyszer, még az első olvasás előtt: ha a bemenet nem terminál (pl. csővezeték), PHP 8.1-en
@@ -31,8 +35,28 @@ if ($email === '' && TERMINALBOL) {
 }
 
 if (!filter_var($email, FILTER_VALIDATE_EMAIL) || strlen($email) > 190) {
-    fwrite(STDERR, "Használat: php bin/felhasznalo.php email@cim.hu [--sql]\n");
+    fwrite(STDERR, "Használat: php bin/felhasznalo.php email@cim.hu [--sql] [--ketlepcsos-ki]\n");
     exit(1);
+}
+
+$sql_szoveg = fn (string $s) => "'" . str_replace(["\\", "'"], ["\\\\", "''"], $s) . "'";
+
+if ($ketlepcsos_ki) {
+    $ki = 'UPDATE felhasznalo SET totp_aktiv = 0, totp_titok = NULL, totp_utolso_lepes = NULL, '
+        . 'totp_uj_titok = NULL, totp_uj_letrehozva = NULL WHERE email = ?';
+    $torles = 'DELETE FROM tartalek_kod WHERE felhasznalo_id = (SELECT id FROM felhasznalo WHERE email = ?)';
+    if ($csak_sql) {
+        echo str_replace('?', $sql_szoveg($email), $ki) . ';' . PHP_EOL;
+        echo str_replace('?', $sql_szoveg($email), $torles) . ';' . PHP_EOL;
+        exit(0);
+    }
+    $st = db()->prepare($ki);
+    $st->execute([$email]);
+    db()->prepare($torles)->execute([$email]);
+    echo $st->rowCount() > 0
+        ? 'A kétlépcsős belépés kikapcsolva: ' . $email . PHP_EOL
+        : 'Nincs ilyen fiók, vagy nem volt bekapcsolva: ' . $email . PHP_EOL;
+    exit(0);
 }
 
 function jelszo_bekeres(string $kerdes): string
@@ -63,7 +87,7 @@ $hash = password_hash($jelszo, PASSWORD_DEFAULT);
 $id = uuid4();
 
 if ($csak_sql) {
-    $q = fn (string $s) => "'" . str_replace(["\\", "'"], ["\\\\", "''"], $s) . "'";
+    $q = $sql_szoveg;
     echo 'INSERT INTO felhasznalo (id, email, jelszo_hash) VALUES ('
         . $q($id) . ', ' . $q($email) . ', ' . $q($hash)
         . ') ON DUPLICATE KEY UPDATE jelszo_hash = VALUES(jelszo_hash);' . PHP_EOL;

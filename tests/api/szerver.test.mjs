@@ -6,6 +6,7 @@ import { existsSync, readFileSync, readdirSync, unlinkSync, writeFileSync } from
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { gunzipSync, gzipSync } from 'node:zlib';
+import { createHmac } from 'node:crypto';
 import {
   ADAT_MAPPA, CONFIG, GYOKER, Kliens, PHP, VAN_TESZT_DB, alaphelyzet, bolt, cimke, ido, kategoria, phpSzkript, sql, szerverInditasa, tarca,
   tranzakcio, uuid,
@@ -40,6 +41,33 @@ async function mentesAllapotraVar(mappa, ms = 5000) {
     await new Promise((r) => setTimeout(r, 50));
   }
   return null;
+}
+
+function base32Bajtok(szoveg) {
+  const abc = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+  let bitek = '';
+  for (const c of szoveg) bitek += abc.indexOf(c).toString(2).padStart(5, '0');
+  const ki = [];
+  for (let i = 0; i + 8 <= bitek.length; i += 8) ki.push(parseInt(bitek.slice(i, i + 8), 2));
+  return Buffer.from(ki);
+}
+
+/** A hitelesítő app kódja, ahogy a telefon számolja (a szerver kódjától függetlenül). */
+function appKod(titok, eltolas = 0) {
+  const lepes = Math.floor(Date.now() / 30_000) + eltolas;
+  const uzenet = Buffer.alloc(8);
+  uzenet.writeBigUInt64BE(BigInt(lepes));
+  const h = createHmac('sha1', base32Bajtok(titok)).update(uzenet).digest();
+  return String((h.readUInt32BE(h[19] & 15) & 0x7fffffff) % 1_000_000).padStart(6, '0');
+}
+
+/** Egy kód, ami most biztosan nem érvényes. */
+function rosszKod(titok) {
+  const jok = [-2, -1, 0, 1, 2].map((e) => appKod(titok, e));
+  for (let n = 0; ; n++) {
+    const k = String(n).padStart(6, '0');
+    if (!jok.includes(k)) return k;
+  }
 }
 
 describe('API', { skip: VAN_TESZT_DB ? false : 'nincs adat-teszt/config.php' }, () => {
@@ -450,5 +478,136 @@ describe('API', { skip: VAN_TESZT_DB ? false : 'nincs adat-teszt/config.php' }, 
       body: 'nem gzip',
     });
     assert.equal(serult.status, 400);
+  });
+
+  // Kétlépcsős belépés ------------------------------------------------------------------------
+
+  const ketlepcsos = (k, adat) => k.keres('ketlepcsos.php', { metodus: 'POST', adat });
+  const belepesKoddal = (k, kod) =>
+    k.keres('belepes.php', { metodus: 'POST', adat: { email: fiok.email, jelszo: fiok.jelszo, eszkoz_nev: 'teszt', kod } });
+
+  async function bekapcsolas(k) {
+    const ind = await ketlepcsos(k, { muvelet: 'inditas', jelszo: fiok.jelszo });
+    assert.equal(ind.allapot, 200, ind.szoveg);
+    const elsoKod = appKod(ind.adat.titok);
+    const meg = await ketlepcsos(k, { muvelet: 'megerosites', kod: elsoKod });
+    assert.equal(meg.allapot, 200, meg.szoveg);
+    return { titok: ind.adat.titok, kodok: meg.adat.tartalekkodok, elsoKod };
+  }
+
+  test('2FA: bekapcsolás, belépés kóddal; ugyanaz a kód és tartalékkód csak egyszer jó', async () => {
+    const tablet = await ujEszkoz();
+    assert.deepEqual((await tablet.keres('ketlepcsos.php')).adat, { aktiv: false, tartalek_maradt: 0 });
+
+    // Hibás jelszóra 403 (nem 401: az app attól kiléptetné az eszközt), és az eszköz belépve marad.
+    assert.equal((await ketlepcsos(tablet, { muvelet: 'inditas', jelszo: 'rossz-jelszo' })).allapot, 403);
+    assert.equal((await tablet.keres('en.php')).allapot, 200);
+
+    const ind = await ketlepcsos(tablet, { muvelet: 'inditas', jelszo: fiok.jelszo });
+    assert.match(ind.adat.titok, /^[A-Z2-7]{32}$/);
+    assert.ok(ind.adat.uri.startsWith('otpauth://totp/Penzugy'));
+    assert.ok(ind.adat.uri.includes('secret=' + ind.adat.titok));
+    // Megerősítés előtt a titok még nem él: kód nélkül is be lehet lépni.
+    await new Kliens(szerver.alap).belepes(fiok);
+
+    assert.equal((await ketlepcsos(tablet, { muvelet: 'megerosites', kod: rosszKod(ind.adat.titok) })).allapot, 403);
+    const elsoKod = appKod(ind.adat.titok);
+    const meg = await ketlepcsos(tablet, { muvelet: 'megerosites', kod: elsoKod });
+    assert.equal(meg.allapot, 200, meg.szoveg);
+    const kodok = meg.adat.tartalekkodok;
+    assert.equal(kodok.length, 10);
+    for (const k of kodok) assert.match(k, /^[a-hjkmnp-z2-9]{5}-[a-hjkmnp-z2-9]{5}$/);
+    assert.deepEqual((await tablet.keres('ketlepcsos.php')).adat, { aktiv: true, tartalek_maradt: 10 });
+    // A szerver a tartalékkódokat csak hash-elve tárolja.
+    const tarolt = sql('SELECT kod_hash FROM tartalek_kod');
+    assert.ok(tarolt.every((sor) => /^[0-9a-f]{64}$/.test(sor.kod_hash) && !kodok.includes(sor.kod_hash)));
+
+    // Új eszköz: a jelszó után kód kell, addig nincs belépés (süti sem).
+    const telefon = new Kliens(szerver.alap);
+    let v = await belepesKoddal(telefon, undefined);
+    assert.equal(v.allapot, 401);
+    assert.equal(v.adat.kell_kod, true);
+    assert.equal(telefon.suti, '');
+    // A bekapcsoláskor beírt kód már nem jó (nem lehet újra felhasználni).
+    v = await belepesKoddal(telefon, elsoKod);
+    assert.equal(v.allapot, 401);
+    assert.equal(v.adat.kell_kod, true);
+    v = await belepesKoddal(telefon, appKod(ind.adat.titok, 1));
+    assert.equal(v.allapot, 200, v.szoveg);
+    assert.equal(v.adat.tartalek_maradt, undefined);
+    assert.equal((await telefon.keres('en.php')).allapot, 200);
+
+    // Tartalékkód: nagybetűvel, szóközzel is jó, de csak egyszer.
+    const gep = new Kliens(szerver.alap);
+    v = await belepesKoddal(gep, kodok[0].toUpperCase().replace('-', ' '));
+    assert.equal(v.allapot, 200, v.szoveg);
+    assert.equal(v.adat.tartalek_maradt, 9);
+    assert.equal((await belepesKoddal(new Kliens(szerver.alap), kodok[0])).allapot, 401);
+
+    // Új tartalékkódok: a régiek érvénytelenek lesznek.
+    const uj = await ketlepcsos(tablet, { muvelet: 'uj_tartalek', jelszo: fiok.jelszo });
+    assert.equal(uj.adat.tartalekkodok.length, 10);
+    assert.equal((await belepesKoddal(new Kliens(szerver.alap), kodok[1])).allapot, 401);
+    assert.equal((await belepesKoddal(new Kliens(szerver.alap), uj.adat.tartalekkodok[1])).allapot, 200);
+
+    // A már belépett eszközök belépve maradnak.
+    assert.equal((await tablet.keres('en.php')).allapot, 200);
+  });
+
+  test('2FA: hibás kódok után zárolás; a napi korlát a 15 perces ablakon túl is él', async () => {
+    const tablet = await ujEszkoz();
+    const { titok } = await bekapcsolas(tablet);
+    for (let i = 0; i < 5; i++) {
+      assert.equal((await belepesKoddal(new Kliens(szerver.alap), rosszKod(titok))).allapot, 401);
+    }
+    // Ötödik hiba után a helyes kód sem jó egy ideig.
+    let v = await belepesKoddal(new Kliens(szerver.alap), appKod(titok, 1));
+    assert.equal(v.allapot, 429);
+    assert.ok(Number(v.fejlecek.get('retry-after')) > 0);
+
+    // Két órával korábbi hibák: a 15 perces zár már nem él, de naponta legfeljebb 20 hibás kód lehet.
+    // (A korábbi sikeres belépés még korábbra kerül: az előtte lévő hibák nem számítanának.)
+    sql('UPDATE belepes_probalkozas SET idopont = UTC_TIMESTAMP() - INTERVAL 3 HOUR WHERE sikeres = 1');
+    sql('UPDATE belepes_probalkozas SET idopont = UTC_TIMESTAMP() - INTERVAL 2 HOUR WHERE sikeres = 0');
+    const ertekek = Array.from({ length: 15 }, () => `('${fiok.email}', '10.0.0.9', UTC_TIMESTAMP() - INTERVAL 2 HOUR, 0, 1)`);
+    sql(`INSERT INTO belepes_probalkozas (email, ip, idopont, sikeres, kod_hiba) VALUES ${ertekek.join(', ')}`);
+    v = await belepesKoddal(new Kliens(szerver.alap), appKod(titok, 1));
+    assert.equal(v.allapot, 429);
+    assert.match(v.adat.hiba, /óra múlva/);
+
+    // Egy nap után újra lehet.
+    sql('UPDATE belepes_probalkozas SET idopont = UTC_TIMESTAMP() - INTERVAL 25 HOUR');
+    v = await belepesKoddal(new Kliens(szerver.alap), appKod(titok, 1));
+    assert.equal(v.allapot, 200, v.szoveg);
+  });
+
+  test('2FA: kikapcsolás jelszóval és kóddal, és vészkikapcsolás parancssorból', async () => {
+    const tablet = await ujEszkoz();
+    const { kodok } = await bekapcsolas(tablet);
+    assert.equal((await ketlepcsos(tablet, { muvelet: 'kikapcsolas', jelszo: fiok.jelszo, kod: 'rossz' })).allapot, 403);
+    assert.equal((await ketlepcsos(tablet, { muvelet: 'kikapcsolas', jelszo: 'rossz-jelszo', kod: kodok[0] })).allapot, 403);
+    const ki = await ketlepcsos(tablet, { muvelet: 'kikapcsolas', jelszo: fiok.jelszo, kod: kodok[0] });
+    assert.equal(ki.allapot, 200, ki.szoveg);
+    assert.deepEqual((await tablet.keres('ketlepcsos.php')).adat, { aktiv: false, tartalek_maradt: 0 });
+    assert.equal(sql('SELECT COUNT(*) AS db FROM tartalek_kod')[0].db, 0);
+    await new Kliens(szerver.alap).belepes(fiok);
+
+    // Ha a telefon és a tartalékkódok is elvesztek: parancssorból (vagy SQL-lel) kikapcsolható.
+    await bekapcsolas(tablet);
+    await assert.rejects(new Kliens(szerver.alap).belepes(fiok));
+    const kimenet = execFileSync(PHP, [path.join(GYOKER, 'bin/felhasznalo.php'), fiok.email, '--ketlepcsos-ki'], {
+      env: { ...process.env, PENZUGY_CONFIG: CONFIG },
+    }).toString();
+    assert.match(kimenet, /kikapcsolva/);
+    await new Kliens(szerver.alap).belepes(fiok);
+  });
+
+  test('2FA: frissítetlen adatbázis (sql/004 nélkül) → érthető 503-as hiba', async () => {
+    await ujEszkoz();
+    sql('ALTER TABLE felhasznalo DROP COLUMN totp_aktiv');
+    const v = await belepesKoddal(new Kliens(szerver.alap), undefined);
+    assert.equal(v.allapot, 503);
+    assert.match(v.adat.hiba, /004_ketlepcsos/);
+    fiok = alaphelyzet();
   });
 });

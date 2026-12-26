@@ -29,13 +29,15 @@ Javasolt fejlesztések fontossági sorrendben. A hibák részletei a [HIBALISTA.
 | ✅ S6 | **Eszközök kezelése és jelszócsere** a Beállításokban: látszik, melyik eszköz van belépve, és egyenként kiléptethető. | Egy elveszett tablet ma nem léptethető ki (D1). | közepes | ★★ |
 | ✅ S7 | A többi fontos hiba: B1, B4, B5, B6, C1, C2, C3. | Rossz számok és kezelési csapdák. | közepes | ★★ |
 | ✅ S8 | **Automatikus ellenőrzés a GitHubon** (GitHub Actions): minden feltöltéskor lefutnak a tesztek. | Azonnal látszik, ha egy módosítás elront valamit. Privát repóhoz is van ingyenes keret. | kicsi | ★★ |
+| ✅ S9 | **Kétlépcsős belépés** hitelesítő appal (Google / Microsoft Authenticator) és 10 tartalékkóddal, a Beállításokban kapcsolható. | Az app az interneten lesz elérhető: így a jelszó önmagában nem elég senkinek. | közepes | ★★★ |
+| S10 | **Reszponzív átnézés:** telefonon, tableten és számítógépen minden képernyő jól használható. | Bármilyen eszközről meg akarod nyitni. | közepes | ★★ |
 
 ## 2. v1.0 – Élesítés
 
 | # | Lépés | Ki csinálja |
 |---|---|---|
 | E1 | A tárhely és a domain megrendelése | te |
-| E2 | Telepítés lépésről lépésre: HTTPS, adatbázis, beállítófájlok, első feltöltés, felhasználó | együtt |
+| E2 | Telepítés lépésről lépésre: HTTPS, adatbázis, beállítófájlok, első feltöltés, felhasználó, a kétlépcsős belépés bekapcsolása | együtt |
 | E3 | **Próba-példány a tárhelyen:** külön aldomain (pl. `penzugy-teszt.…`) és a csomag második adatbázisa. Minden új verzió előbb ide kerül, és csak kipróbálás után az élesbe. | együtt |
 | E4 | Az adatok áthozása a Macről (mentés letöltése, visszatöltése és a fotók átmásolása) | együtt |
 | E5 | Tesztek a tableten: telepítés, offline mód, fotó, PIN, elforgatás | te, én segítek |
