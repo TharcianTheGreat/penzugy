@@ -86,6 +86,10 @@ jobs:
           ];
           PHP
 
+      - name: PGlite (a Supabase-adatbázis tesztjeihez)
+        # Rögzített verzió; ugyanez a szám áll a tesztek.sh-ban is.
+        run: npm install --no-save --no-package-lock @electric-sql/pglite@0.3.15
+
       - name: Tesztek
         # Ugyanaz a szkript, amit a Macen a deploy.sh is futtat feltöltés előtt: PHP-szintaxis,
         # minden teszt, és hiba, ha egy tesztcsoport kimaradna (pl. nem találná az adatbázist).

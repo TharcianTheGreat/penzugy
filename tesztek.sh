@@ -20,6 +20,8 @@ cd "$(dirname "$0")"
 trap 'echo "Váratlan hiba a tesztek.sh $LINENO. sorában." >&2' ERR
 
 ROVID=0
+# A PGlite rögzített verziója (a GitHubon is ezt telepíti a tesztek.yml).
+PGLITE_VERZIO=0.3.15
 for kapcsolo in "$@"; do
   case "$kapcsolo" in
     --rovid) ROVID=1 ;;
@@ -60,6 +62,12 @@ if ! node -e 'process.exit(Number(process.versions.node.split(".")[0]) >= 20 ? 0
 fi
 if ! command -v php >/dev/null; then
   echo "A tesztekhez PHP kell (telepítés: brew install php)." >&2
+  exit 1
+fi
+
+# A Supabase-adatbázis tesztjei a PGlite-ot (memóriában futó Postgres) használják.
+if [[ ! -f node_modules/@electric-sql/pglite/package.json ]]; then
+  echo "A Supabase-tesztekhez kell a PGlite. Telepítés: npm install --no-save @electric-sql/pglite@$PGLITE_VERZIO" >&2
   exit 1
 fi
 
@@ -122,6 +130,11 @@ if grep -q '# SKIP' "$TAP"; then
 fi
 if ! grep -qE '^ok [0-9]+ - API( |$)' "$TAP"; then
   echo "A szerveroldali tesztek (az „API” csoport) nem futottak le." >&2
+  exit 1
+fi
+
+if ! grep -qE '^ok [0-9]+ - Supabase: ' "$TAP"; then
+  echo "A Supabase-adatbázis tesztjei nem futottak le." >&2
   exit 1
 fi
 
