@@ -27,6 +27,7 @@ const FAJLOK = [
   'assets/js/html.js',
   'assets/js/api.js',
   'assets/js/supabase.js',
+  'assets/js/ketlepcsos.js',
   // Helyben kézzel, a közzétételkor a GitHub titkaiból készül (nincs a gitben).
   'assets/js/supabase-beallitas.js',
   'assets/js/fiok.js',

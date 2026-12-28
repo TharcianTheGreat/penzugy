@@ -1,7 +1,7 @@
 // Beállítások: mentés és export, a kétlépcsős belépés és a PIN-kód kártyája.
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { html } from '../html.js';
-import { api } from '../api.js';
+import * as ketlepcsos from '../ketlepcsos.js';
 import { rpc } from '../supabase.js';
 import { kimenoSzam } from '../db.js';
 import { szinkron } from '../sync.js';
@@ -209,137 +209,77 @@ function QrKod({ szoveg }) {
   `;
 }
 
-function TartalekkodLista({ kodok, onKesz }) {
-  const [elmentve, setElmentve] = useState(false);
-  const szoveg =
-    'Pénzügyi kezelő – tartalékkódok a kétlépcsős belépéshez\n' +
-    `Készült: ${new Date().toLocaleString('hu-HU')}\n` +
-    'Mindegyik kód egyszer használható, ha nincs nálad a telefon.\n\n' +
-    kodok.join('\n') +
-    '\n';
-
-  async function masolas() {
-    try {
-      await navigator.clipboard.writeText(szoveg);
-      uzenet('A tartalékkódok a vágólapra kerültek.');
-    } catch {
-      uzenet('A másolás nem sikerült: írd fel a kódokat, vagy töltsd le őket.');
-    }
-  }
-
-  function letoltes() {
-    const url = URL.createObjectURL(new Blob([szoveg], { type: 'text/plain;charset=utf-8' }));
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = 'penzugy-tartalekkodok.txt';
-    document.body.append(a);
-    a.click();
-    a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-  }
-
-  return html`
-    <div class="figyelmeztetes">
-      <p><strong>A tartalékkódjaid.</strong> Ezek most látszanak utoljára. Ha a telefonod elveszik vagy elromlik,
-        ezekkel tudsz belépni (mindegyikkel egyszer). Írd fel vagy nyomtasd ki őket, és tedd el biztos helyre,
-        ne a telefonra.</p>
-      <ol class="tartalekkodok">
-        ${kodok.map((k) => html`<li><code>${k}</code></li>`)}
-      </ol>
-      <div class="gombsor">
-        <button type="button" class="gomb" onClick=${masolas}>Másolás</button>
-        <button type="button" class="gomb" onClick=${letoltes}>Letöltés szövegfájlként</button>
-      </div>
-      <label class="jelolo">
-        <input type="checkbox" checked=${elmentve} onChange=${(e) => setElmentve(e.currentTarget.checked)} />
-        <span>Elmentettem a tartalékkódokat</span>
-      </label>
-      <div class="gombsor">
-        <button type="button" class="gomb fo" disabled=${!elmentve} onClick=${onKesz}>Kész</button>
-      </div>
-    </div>
-  `;
-}
-
 export function KetlepcsosKartya({ offline }) {
-  const [allapot, setAllapot] = useState(null); // null: töltés | {aktiv, tartalek_maradt} | 'nem-erheto'
-  // Lépés: null | 'jelszo-be' (bekapcsolás: jelszó) | 'qr' | 'kodok' | 'jelszo-uj' (új tartalékkódok) | 'ki'
+  const [appok, setAppok] = useState(null); // null: töltés | {aktiv: [...]} | 'nem-erheto'
+  // Lépés: null | 'nev' (új telefon neve) | 'qr' | {eltavolit: faktor}
   const [lepes, setLepes] = useState(null);
-  const [jelszo, setJelszo] = useState('');
+  const [nev, setNev] = useState('');
   const [kod, setKod] = useState('');
-  const [beallitas, setBeallitas] = useState(null); // {titok, uri}
-  const [kodok, setKodok] = useState([]);
+  const [beallitas, setBeallitas] = useState(null); // {faktorId, uri, titok}
   const [hiba, setHiba] = useState('');
   const [fut, setFut] = useState(false);
 
   async function betoltes() {
-    const v = await api('ketlepcsos.php');
-    setAllapot(v.allapot === 200 ? v.adat : 'nem-erheto');
-    if (v.allapot !== 200 && !v.offline) setHiba(v.adat?.hiba ?? '');
+    try {
+      setAppok(await ketlepcsos.hitelesitoAppok(await ketlepcsos.mfa()));
+    } catch (e) {
+      setAppok('nem-erheto');
+      if (!offline) setHiba(e.message);
+    }
   }
   useEffect(() => { betoltes(); }, [offline]);
 
-  function alaphelyzet() {
+  const aktiv = appok && appok !== 'nem-erheto' ? appok.aktiv : [];
+
+  async function alaphelyzet() {
+    if (lepes === 'qr' && beallitas) await ketlepcsos.megszakitas(await ketlepcsos.mfa(), beallitas.faktorId);
     setLepes(null);
-    setJelszo('');
+    setNev('');
     setKod('');
     setBeallitas(null);
-    setKodok([]);
     setHiba('');
   }
 
-  async function kuldes(adat) {
+  function ujTelefon() {
+    setHiba('');
+    setNev(aktiv.length === 0 ? 'Saját telefon' : 'Második telefon');
+    setLepes('nev');
+  }
+
+  async function urlapKuldes(e) {
+    e.preventDefault();
     setHiba('');
     setFut(true);
     try {
-      const v = await api('ketlepcsos.php', { metodus: 'POST', adat });
-      if (v.offline) throw new Error('Ehhez internetkapcsolat kell.');
-      if (v.allapot !== 200) throw new Error(v.adat?.hiba ?? 'A művelet nem sikerült.');
-      return v.adat;
+      const m = await ketlepcsos.mfa();
+      if (lepes === 'nev') {
+        setBeallitas(await ketlepcsos.inditas(m, nev));
+        setLepes('qr');
+      } else if (lepes === 'qr') {
+        await ketlepcsos.megerosites(m, beallitas.faktorId, kod);
+        uzenet(aktiv.length === 0 ? 'A kétlépcsős belépés bekapcsolva.' : 'A hitelesítő app hozzáadva.');
+        setBeallitas(null);
+        setLepes(null);
+        setKod('');
+      } else if (lepes?.eltavolit) {
+        await ketlepcsos.eltavolitas(m, lepes.eltavolit.id, kod);
+        uzenet(aktiv.length <= 1 ? 'A kétlépcsős belépés kikapcsolva.' : 'A hitelesítő app eltávolítva.');
+        setLepes(null);
+        setKod('');
+      }
+      await betoltes();
+    } catch (err) {
+      setHiba(err.message);
     } finally {
       setFut(false);
     }
   }
 
-  async function urlapKuldes(e) {
-    e.preventDefault();
-    try {
-      if (lepes === 'jelszo-be') {
-        const adat = await kuldes({ muvelet: 'inditas', jelszo });
-        setJelszo('');
-        setBeallitas(adat);
-        setLepes('qr');
-      } else if (lepes === 'qr') {
-        const adat = await kuldes({ muvelet: 'megerosites', kod });
-        setKod('');
-        setBeallitas(null);
-        setKodok(adat.tartalekkodok);
-        setLepes('kodok');
-        uzenet('A kétlépcsős belépés bekapcsolva.');
-      } else if (lepes === 'jelszo-uj') {
-        const adat = await kuldes({ muvelet: 'uj_tartalek', jelszo });
-        setJelszo('');
-        setKodok(adat.tartalekkodok);
-        setLepes('kodok');
-      } else if (lepes === 'ki') {
-        await kuldes({ muvelet: 'kikapcsolas', jelszo, kod });
-        alaphelyzet();
-        uzenet('A kétlépcsős belépés kikapcsolva.');
-      }
-      await betoltes();
-    } catch (err) {
-      setHiba(err.message);
-    }
-  }
-
-  const aktiv = allapot && allapot !== 'nem-erheto' && allapot.aktiv;
-  const keves = aktiv && allapot.tartalek_maradt <= 3;
-
-  const jelszoMezo = html`
+  const kodMezo = html`
     <label class="mezo">
-      <span>Jelszó</span>
-      <input type="password" autocomplete="current-password" required value=${jelszo}
-        onInput=${(e) => setJelszo(e.currentTarget.value)} />
+      <span>Hitelesítő kód</span>
+      <input class="kod-mezo" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6"
+        value=${kod} onInput=${(e) => setKod(e.currentTarget.value.replace(/\D/g, ''))} />
     </label>
   `;
 
@@ -349,34 +289,45 @@ export function KetlepcsosKartya({ offline }) {
       <ul class="adatlista">
         <${Sor}
           cim="Állapot"
-          ertek=${allapot === null ? '…' : allapot === 'nem-erheto' ? 'nem érhető el (ehhez internet kell)' : aktiv ? 'bekapcsolva' : 'kikapcsolva'}
-          allapot=${allapot === null ? '' : allapot === 'nem-erheto' ? 'figy' : aktiv ? 'ok' : 'figy'}
+          ertek=${appok === null ? '…' : appok === 'nem-erheto' ? 'nem érhető el (ehhez internet kell)' : aktiv.length ? 'bekapcsolva' : 'kikapcsolva'}
+          allapot=${appok === null ? '' : appok === 'nem-erheto' ? 'figy' : aktiv.length ? 'ok' : 'figy'}
         />
-        ${aktiv &&
-        html`<${Sor} cim="Fel nem használt tartalékkód" ertek=${`${allapot.tartalek_maradt} db`} allapot=${keves ? 'figy' : 'ok'} />`}
+        ${aktiv.map(
+          (f) => html`<li class="adatsor">
+            <span>📱 ${f.friendly_name || 'Hitelesítő app'}<br />
+              <small class="halvany">hozzáadva: ${datumIdo(f.created_at)}</small></span>
+            ${!lepes &&
+            html`<button type="button" class="gomb kicsi veszely" onClick=${() => { setHiba(''); setLepes({ eltavolit: f }); }}>
+              Eltávolítás
+            </button>`}
+          </li>`
+        )}
       </ul>
       <p class="halvany kis-szoveg">
-        Bekapcsolva új eszközön a belépéshez a jelszó mellé a telefonod hitelesítő appjának (pl. Google vagy
-        Microsoft Authenticator) 6 jegyű kódja is kell. Így a jelszavad önmagában nem elég senkinek. A már
-        belépett eszközöknek nem kell újra belépniük.
+        Bekapcsolva a belépéshez a jelszó mellé a telefonod hitelesítő appjának (pl. Google vagy Microsoft
+        Authenticator) 6 jegyű kódja is kell. Így a jelszavad önmagában nem elég senkinek. Bekapcsolás után a
+        többi eszközön is újra be kell lépni, már a kóddal.
       </p>
-      ${keves &&
-      html`<p class="figyelmeztetes">Kevés tartalékkódod maradt: kérj újakat, és tedd el őket.</p>`}
+      ${aktiv.length === 1 &&
+      html`<p class="figyelmeztetes">
+        Csak egy telefon van beállítva. Ha elveszik vagy elromlik, nem tudsz belépni. Adj hozzá egy második
+        telefont (pl. egy régi telefont vagy tabletet, amit otthon tartasz): bármelyik kódja jó lesz.
+      </p>`}
 
-      ${!lepes && allapot && allapot !== 'nem-erheto' &&
+      ${!lepes && appok && appok !== 'nem-erheto' &&
       html`<div class="gombsor">
-        ${!aktiv && html`<button type="button" class="gomb fo" onClick=${() => setLepes('jelszo-be')}>Bekapcsolás</button>`}
-        ${aktiv &&
-        html`
-          <button type="button" class="gomb" onClick=${() => setLepes('jelszo-uj')}>Új tartalékkódok</button>
-          <button type="button" class="gomb veszely" onClick=${() => setLepes('ki')}>Kikapcsolás</button>
-        `}
+        <button type="button" class=${aktiv.length ? 'gomb' : 'gomb fo'} onClick=${ujTelefon}>
+          ${aktiv.length ? 'Másik telefon hozzáadása' : 'Bekapcsolás'}
+        </button>
       </div>`}
 
-      ${(lepes === 'jelszo-be' || lepes === 'jelszo-uj') &&
+      ${lepes === 'nev' &&
       html`<form class="ketlepcsos-urlap" onSubmit=${urlapKuldes}>
-        <p>${lepes === 'jelszo-be' ? 'A bekapcsoláshoz add meg a jelszavadat.' : 'Az új tartalékkódokhoz add meg a jelszavadat. A régi tartalékkódok érvénytelenek lesznek.'}</p>
-        ${jelszoMezo}
+        <p>Milyen néven jelenjen meg ez a telefon a listában?</p>
+        <label class="mezo">
+          <span>A telefon neve</span>
+          <input type="text" maxlength="40" required value=${nev} onInput=${(e) => setNev(e.currentTarget.value)} />
+        </label>
         <div class="gombsor">
           <button type="submit" class="gomb fo" disabled=${fut}>Tovább</button>
           <button type="button" class="gomb" onClick=${alaphelyzet} disabled=${fut}>Mégse</button>
@@ -387,7 +338,7 @@ export function KetlepcsosKartya({ offline }) {
       html`<form class="ketlepcsos-beallitas" onSubmit=${urlapKuldes}>
         <ol class="lepesek">
           <li>
-            Telepíts egy hitelesítő appot a telefonodra, ha még nincs
+            Telepíts egy hitelesítő appot a telefonra, ha még nincs
             (pl. <strong>Google Authenticator</strong> vagy <strong>Microsoft Authenticator</strong>).
           </li>
           <li>Az appban válaszd az új fiók hozzáadását (+), majd a <strong>QR-kód beolvasását</strong>, és olvasd be ezt
@@ -399,43 +350,34 @@ export function KetlepcsosKartya({ offline }) {
             </p>
             <p><code class="titok">${csoportositva(beallitas.titok)}</code></p>
           </li>
-          <li>Írd be az appban megjelenő 6 jegyű kódot:
-            <label class="mezo">
-              <span>Hitelesítő kód</span>
-              <input class="kod-mezo" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6"
-                value=${kod} onInput=${(e) => setKod(e.currentTarget.value.replace(/\D/g, ''))} />
-            </label>
-          </li>
+          <li>Írd be az appban a <strong>${ketlepcsos.KIADO}</strong> alatt megjelenő 6 jegyű kódot:${kodMezo}</li>
         </ol>
         <div class="gombsor">
-          <button type="submit" class="gomb fo" disabled=${fut || kod.length !== 6}>Bekapcsolás</button>
+          <button type="submit" class="gomb fo" disabled=${fut || kod.length !== 6}>
+            ${aktiv.length ? 'Hozzáadás' : 'Bekapcsolás'}
+          </button>
           <button type="button" class="gomb" onClick=${alaphelyzet} disabled=${fut}>Mégse</button>
         </div>
       </form>`}
 
-      ${lepes === 'kodok' &&
-      html`
-        <${TartalekkodLista} kodok=${kodok} onKesz=${alaphelyzet} />
-        <p class="halvany kis-szoveg">
-          A többi, már belépett eszköz belépve marad. Ha biztosra akarsz menni, a „Belépett eszközök” résznél
-          kiléptetheted őket: újra belépni már csak a kóddal lehet.
-        </p>
-      `}
-
-      ${lepes === 'ki' &&
+      ${lepes?.eltavolit &&
       html`<form class="ketlepcsos-urlap" onSubmit=${urlapKuldes}>
-        <p>A kikapcsoláshoz add meg a jelszavadat és a hitelesítő app kódját (vagy egy tartalékkódot).</p>
-        ${jelszoMezo}
-        <label class="mezo">
-          <span>Hitelesítő kód vagy tartalékkód</span>
-          <input class="kod-mezo" type="text" autocomplete="one-time-code" autocapitalize="off" spellcheck="false"
-            maxlength="20" value=${kod} onInput=${(e) => setKod(e.currentTarget.value)} />
-        </label>
+        <p>
+          <strong>${lepes.eltavolit.friendly_name || 'Hitelesítő app'}</strong> eltávolítása.
+          ${aktiv.length <= 1 ? ' Ez az utolsó: utána a kétlépcsős belépés kikapcsol.' : ''}
+          Megerősítésként írd be bármelyik beállított telefon hitelesítő appjának kódját.
+        </p>
+        ${kodMezo}
         <div class="gombsor">
-          <button type="submit" class="gomb veszely" disabled=${fut}>Kikapcsolás</button>
+          <button type="submit" class="gomb veszely" disabled=${fut || kod.length !== 6}>Eltávolítás</button>
           <button type="button" class="gomb" onClick=${alaphelyzet} disabled=${fut}>Mégse</button>
         </div>
       </form>`}
+
+      <p class="halvany kis-szoveg">
+        Ha minden telefon elveszne: a Supabase felületén (Authentication → Users → a felhasználód) törölheted a
+        hitelesítő appokat, és utána jelszóval be tudsz lépni.
+      </p>
       <p class="hiba uzenet" role="alert">${hiba}</p>
     </section>
   `;

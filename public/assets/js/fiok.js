@@ -2,6 +2,7 @@
 // megújítja. Offline indításkor az utoljára belépett fiókkal enged tovább; a szinkron majd újra ellenőrzi.
 import { halozatiHiba, rpc, sajatKilepesKozben, ugyfel } from './supabase.js';
 import { helyiOlvas, helyiIr } from './helyi.js';
+import { kodHibauzenet } from './ketlepcsos.js';
 
 // Indításkor legfeljebb ennyit vár a szerverre; utána a mentett belépéssel, a helyi adatokkal indul.
 const INDULASI_IDOKORLAT_MS = 6000;
@@ -75,12 +76,6 @@ function belepesiHibauzenet(hiba) {
   if (hiba.status === 429 || /rate limit/i.test(hiba.message)) return 'Túl sok próbálkozás. Várj néhány percet, és próbáld újra.';
   if (hiba.code === 'invalid_credentials' || /invalid login credentials/i.test(hiba.message)) return 'Hibás e-mail-cím vagy jelszó.';
   return `A belépés nem sikerült (${hiba.message}).`;
-}
-
-function kodHibauzenet(hiba) {
-  if (halozatiHiba(hiba)) return 'A szerver nem érhető el. A belépéshez internet kell.';
-  if (hiba.status === 429 || /rate limit/i.test(hiba.message)) return 'Túl sok próbálkozás. Várj néhány percet, és próbáld újra.';
-  return 'Hibás vagy lejárt kód. Írd be a hitelesítő appban épp látható kódot.';
 }
 
 /**
