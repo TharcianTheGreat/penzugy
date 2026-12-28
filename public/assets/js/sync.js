@@ -1,7 +1,7 @@
 // Szinkron: a kimenő sor feltöltése és a szerver változásainak letöltése.
 // Indul: belépés után, hálózat visszatérésekor, az app előtérbe kerülésekor, helyi mentés után
 // (rövid késleltetéssel) és percenként, amíg az app látszik.
-import { api, KILEPTETVE_ESEMENY } from './api.js';
+import { FOTO_TAROLO, rpc, ugyfel } from './supabase.js';
 import * as helyi from './db.js';
 import { ervenyesValasz, kuldesiSorrend } from './logic/kimeno.js';
 
@@ -48,55 +48,63 @@ async function szamlalokFrissitese() {
   });
 }
 
-// Ezeknél a válaszoknál a fotó a sorban marad, és a következő szinkron újra próbálkozik
-// (pl. tárhely-oldali tiltás, túlterhelés, hiányzó végpont egy félbeszakadt feltöltés után).
-const ATMENETI_FOTO_KODOK = new Set([403, 404, 408, 425, 429]);
+const KITERJESZTES = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' };
 
 /**
  * A fotósor feltöltése. Csak az a fotó megy, amelynek tranzakciója már nincs a kimenő sorban
- * (vagyis a szerver elfogadta). Végleges hiba (pl. nem kép) esetén megjelöli; átmeneti hibánál
- * (hálózat, szerverhiba, érvénytelen válasz) megáll, és a fotó a sorban marad.
+ * (vagyis a szerver elfogadta). Két lépés: a fájl a Supabase Storage-ba kerül, utána a
+ * csatolmany_rogzitese() bejegyzi. Végleges hiba (pl. nem kép, túl nagy) esetén megjelöli; átmeneti
+ * hibánál (hálózat, szerverhiba) megáll, és a fotó a sorban marad.
  */
 async function fotokFeltoltese() {
   const kimeno = new Set((await helyi.kimenoLista()).map((k) => k.kulcs));
   for (const foto of await helyi.fotosorLista()) {
     if (foto.hiba || kimeno.has('tranzakcio:' + foto.tranzakcio_id)) continue;
-    const urlap = new FormData();
-    urlap.append('id', foto.id);
-    urlap.append('tranzakcio_id', foto.tranzakcio_id);
-    urlap.append('letrehozva', foto.letrehozva);
-    urlap.append('fajl', foto.blob, foto.id + (foto.mime === 'image/png' ? '.png' : '.jpg'));
+    const mime = KITERJESZTES[foto.mime] ? foto.mime : 'image/jpeg';
+    const nev = `${foto.id}.${KITERJESZTES[mime]}`;
 
-    let valasz;
-    try {
-      valasz = await fetch('api/csatolmany.php', {
-        method: 'POST',
-        body: urlap,
-        credentials: 'same-origin',
-        headers: { 'X-Requested-With': 'penzugy' },
-      });
-    } catch {
-      throw new Error('A szerver nem érhető el.');
+    const sb = await ugyfel();
+    const { error: feltoltesHiba } = await sb.storage.from(FOTO_TAROLO).upload(nev, foto.blob, {
+      contentType: mime,
+      upsert: false,
+    });
+    if (feltoltesHiba) {
+      const kod = Number(feltoltesHiba.statusCode ?? feltoltesHiba.status ?? 0);
+      if (kod === 409 || /already exists/i.test(feltoltesHiba.message)) {
+        // Már fent van (egy korábbi, félbeszakadt kör feltöltötte): jöhet a bejegyzés.
+      } else if (kod === 413 || /exceeded the maximum allowed size/i.test(feltoltesHiba.message)) {
+        await helyi.fotoHiba(foto.id, 'A fotó túl nagy (legfeljebb 5 MB).');
+        continue;
+      } else if (kod === 415 || /mime type/i.test(feltoltesHiba.message)) {
+        await helyi.fotoHiba(foto.id, 'Csak JPEG, PNG vagy WebP kép tölthető fel.');
+        continue;
+      } else if (kod === 401 || kod === 403) {
+        throw new Error('A fotó feltöltéséhez újra be kell lépni.');
+      } else {
+        throw new Error('A fotó feltöltése most nem sikerült; később újrapróbálja.');
+      }
     }
-    const adat = await valasz.json().catch(() => null);
-    if (valasz.status === 401) {
-      dispatchEvent(new CustomEvent(KILEPTETVE_ESEMENY));
-      throw new Error('A belépés lejárt.');
-    }
-    if (valasz.ok) {
-      // Pl. egy wifi-bejelentkező oldal is 200-zal válaszolhat: csak a valódi válasz számít sikernek.
-      if (adat?.csatolmany?.id !== foto.id) throw new Error('Érvénytelen válasz a szervertől.');
+
+    const { allapot: kod, adat, offline } = await rpc('csatolmany_rogzitese', {
+      p: { id: foto.id, tranzakcio_id: foto.tranzakcio_id, letrehozva: foto.letrehozva },
+    });
+    if (offline) throw new Error(adat.hiba ?? 'A szerver nem érhető el.');
+    if (kod !== 200) throw new Error(adat.hiba ?? `Szerverhiba (${kod})`);
+    if (adat.ok) {
+      if (adat.csatolmany?.id !== foto.id) throw new Error('Érvénytelen válasz a szervertől.');
       await helyi.fotoFeltoltve(foto.id, adat.csatolmany);
-    } else if (valasz.status === 409 && adat?.kod === 'torolt_tranzakcio') {
-      await helyi.fotosorTorles(foto.id); // a tételt azóta törölték: a fotója sem kell
-    } else if (valasz.status === 409 && adat?.kod === 'ismeretlen_tranzakcio') {
+    } else if (adat.kod === 'torolt_tranzakcio') {
+      // A tételt azóta törölték: a fotója sem kell (a feltöltött fájl is törölhető, mert nincs bejegyezve).
+      await sb.storage.from(FOTO_TAROLO).remove([nev]);
+      await helyi.fotosorTorles(foto.id);
+    } else if (adat.kod === 'ismeretlen_tranzakcio') {
       // A tétel még nincs a szerveren (pl. egy visszaállítás után újra feltöltődik): később újra.
       const tetel = await helyi.egy('tranzakcio', foto.tranzakcio_id);
       if (!tetel || tetel.torolve) await helyi.fotoHiba(foto.id, 'A fotóhoz tartozó tétel nem található.');
-    } else if (valasz.status >= 500 || ATMENETI_FOTO_KODOK.has(valasz.status) || !adat) {
-      throw new Error(adat?.hiba ?? `Szerverhiba (${valasz.status})`);
+    } else if (adat.kod === 'nincs_fajl') {
+      throw new Error('A fotó feltöltése nem fejeződött be; később újrapróbálja.');
     } else {
-      await helyi.fotoHiba(foto.id, adat.hiba ?? `Elutasítva (${valasz.status})`);
+      await helyi.fotoHiba(foto.id, adat.hiba ?? 'A szerver elutasította a fotót.');
     }
   }
 }
@@ -143,16 +151,13 @@ async function egyKor() {
     let kesz = false;
     for (let kor = 0; kor < 1000 && !kesz; kor++) {
       const kuldendo = kuldesiSorrend((await helyi.kimenoLista()).filter((k) => !k.hiba)).slice(0, KOTEG);
-      const { allapot: kod, adat, offline } = kuldendo.length
-        ? await api('szinkron.php', {
-            metodus: 'POST',
-            adat: {
-              ota_verzio: verzio,
-              adatbazis: ismert,
-              valtozasok: kuldendo.map((k) => ({ tipus: k.tipus, adat: k.adat })),
-            },
-          })
-        : await api(`szinkron.php?ota_verzio=${verzio}&adatbazis=${encodeURIComponent(ismert)}`);
+      const { allapot: kod, adat, offline } = await rpc('szinkron', {
+        p: {
+          ota_verzio: verzio,
+          adatbazis: ismert,
+          valtozasok: kuldendo.map((k) => ({ tipus: k.tipus, adat: k.adat })),
+        },
+      });
 
       if (offline) throw new Error(adat.hiba ?? 'A szerver nem érhető el.');
       if (kod === 401) throw new Error('A belépés lejárt.');

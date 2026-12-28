@@ -2,7 +2,7 @@
 import { render } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
 import { html } from './html.js';
-import { KILEPTETVE_ESEMENY } from './api.js';
+import { KILEPTETVE_ESEMENY } from './supabase.js';
 import { fiokEllenorzes, kilepes } from './fiok.js';
 import { helyiIr } from './helyi.js';
 import { useUtvonal } from './router.js';
@@ -57,11 +57,11 @@ function App() {
 
   useEffect(() => {
     fiokEllenorzes().then(setFiok);
-    const kileptetve = () => {
+    const kileptetve = (e) => {
       // A helyi adatok és a kimenő sor megmaradnak: újbóli belépés után a szinkron folytatja.
       helyiIr('email', null);
       szinkronLeallitasa();
-      setFiok({ allapot: 'kilepve', uzenet: 'A belépés lejárt, lépj be újra.' });
+      setFiok({ allapot: 'kilepve', uzenet: e.detail?.uzenet ?? 'A belépés lejárt, lépj be újra.' });
     };
     addEventListener(KILEPTETVE_ESEMENY, kileptetve);
     return () => removeEventListener(KILEPTETVE_ESEMENY, kileptetve);

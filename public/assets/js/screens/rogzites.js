@@ -19,6 +19,7 @@ import { SzamBillentyuzet } from '../components/szambillentyuzet.js';
 import { BoltValaszto } from '../components/bolt-valaszto.js';
 import { DatumValaszto } from '../components/datum-valaszto.js';
 import { uzenet } from '../components/uzenet.js';
+import { FotoKep } from '../components/foto-kep.js';
 import { fotoElokeszites } from '../foto.js';
 
 export function RogzitesKepernyo({ id, lekerdezes }) {
@@ -424,8 +425,7 @@ function RogzitoUrlap({ meglevo, kezdoTipus, adatok }) {
             <textarea class="megjegyzes" rows="2" maxlength="2000" placeholder="Megjegyzés (nem kötelező)"
               value=${a.megjegyzes} onInput=${(e) => { const v = e.currentTarget.value; modosit((x) => ({ ...x, megjegyzes: v })); }}></textarea>
             <div class="fotok">
-              ${csatolt.map((c) => html`<a class="foto" href=${'api/csatolmany.php?id=' + c.id} target="_blank" rel="noopener">
-                <img src=${'api/csatolmany.php?id=' + c.id} alt="Blokkfotó" loading="lazy" /></a>`)}
+              ${csatolt.map((c) => html`<${FotoKep} key=${c.id} csatolmany=${c} />`)}
               ${varoFotok.map((f) => html`<span class="foto var"><img src=${f.url} alt="Feltöltésre váró blokkfotó" />
                 <small>${f.hiba ? 'hiba: ' + f.hiba : 'feltöltésre vár'}</small></span>`)}
               ${ujFotok.map((f) => html`<span class="foto uj"><img src=${f.url} alt="Új blokkfotó" />

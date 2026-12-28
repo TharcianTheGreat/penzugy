@@ -7,6 +7,7 @@ import { datumSzoveg } from '../logic/rogzites.js';
 import { kategoriaIkon, kategoriaTeljesNev, tarcaTipus } from '../logic/torzsadat.js';
 import { Fejlec } from '../components/elrendezes.js';
 import { uzenet } from '../components/uzenet.js';
+import { FotoKep } from '../components/foto-kep.js';
 
 const IDO = new Intl.DateTimeFormat('hu-HU', { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 
@@ -88,8 +89,7 @@ export function TetelReszletek({ id }) {
       html`<section class="kartya">
         <h2>Blokkfotó</h2>
         <div class="fotok">
-          ${fotok.map((c) => html`<a class="foto nagy" href=${'api/csatolmany.php?id=' + c.id} target="_blank" rel="noopener">
-            <img src=${'api/csatolmany.php?id=' + c.id} alt="Blokkfotó" loading="lazy" /></a>`)}
+          ${fotok.map((c) => html`<${FotoKep} key=${c.id} csatolmany=${c} nagy />`)}
           ${varoFotok.map((f) => html`<span class="foto nagy var"><img src=${f.url} alt="Feltöltésre váró blokkfotó" />
             <small>${f.hiba ? 'hiba: ' + f.hiba : 'feltöltésre vár'}</small></span>`)}
         </div>

@@ -24,6 +24,8 @@ function bejaras(mappa) {
 
 // Ami nem kell az app futásához, ezért nem kerül a gyorsítótárba.
 const KIHAGYVA = [/\.LICENSE$/, /\.txt$/, /\.DS_Store$/];
+// A közzétételkor készül (a GitHub titkaiból), ezért a gitben nincs; helyben kézzel van.
+const GENERALT = ['assets/js/supabase-beallitas.js'];
 
 test('minden app-fájl szerepel az sw.js listájában', () => {
   const lista = new Set(swFajlok());
@@ -38,7 +40,7 @@ test('minden app-fájl szerepel az sw.js listájában', () => {
 });
 
 test('az sw.js listájában nincs nem létező fájl', () => {
-  const nemLetezik = swFajlok().filter((f) => f !== './' && !existsSync(join(PUBLIC, f)));
+  const nemLetezik = swFajlok().filter((f) => f !== './' && !GENERALT.includes(f) && !existsSync(join(PUBLIC, f)));
   assert.deepEqual(nemLetezik, [], 'Ezek a fájlok nem léteznek');
 });
 

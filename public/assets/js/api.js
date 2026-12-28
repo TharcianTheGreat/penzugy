@@ -2,7 +2,9 @@
 // Eredmény: { allapot, adat, offline }. Az allapot 0 és offline = true, ha a szerver nem érhető el,
 // nem válaszol időben, vagy a 2xx-es válasz nem a szervertől jött (pl. wifi-bejelentkező oldal).
 
-export const KILEPTETVE_ESEMENY = 'penzugy:kileptetve';
+// Átmenetileg: a Supabase-átállás alatt a még át nem írt képernyők (mentés, kétlépcsős belépés
+// beállítása, eszközök) hívják a régi PHP-végpontokat. A belépést már a Supabase kezeli, ezért egy
+// 401-es válasz itt nem léptet ki.
 
 export async function api(utvonal, { metodus = 'GET', adat, idokorlatMs = 0, tomorites = false } = {}) {
   // A saját fejlécet a szerver minden kérésnél megköveteli (a GET-nél is: így a böngészőbe beírt
@@ -44,10 +46,6 @@ export async function api(utvonal, { metodus = 'GET', adat, idokorlatMs = 0, tom
       json = { hiba: `Szerverhiba (${valasz.status})` };
     }
 
-    // Lejárt vagy visszavont token: az app visszavált a belépő képernyőre.
-    if (valasz.status === 401 && utvonal !== 'belepes.php' && utvonal !== 'en.php') {
-      dispatchEvent(new CustomEvent(KILEPTETVE_ESEMENY));
-    }
     return { allapot: valasz.status, adat: json, offline: false };
   } finally {
     clearTimeout(idozito);

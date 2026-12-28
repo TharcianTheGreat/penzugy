@@ -1,13 +1,13 @@
 import { useEffect, useState } from 'preact/hooks';
 import { html } from '../html.js';
 import { api } from '../api.js';
+import { rpc } from '../supabase.js';
 import { Fejlec } from '../components/elrendezes.js';
 import { KetlepcsosKartya, MentesKartya, PinKartya } from './biztonsag.js';
 import { programVerzio } from '../sw-kliens.js';
 import { useSzinkron } from '../adat.js';
 import { hibasakEldobasa, hibasakUjraprobalasa, szinkron } from '../sync.js';
 
-const HELYI_GEP = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
 
 function idoSzoveg(iso) {
   if (!iso) return 'még nem volt';
@@ -175,7 +175,7 @@ function Rendszerallapot() {
 
   async function betoltes() {
     setSzerver(null);
-    setSzerver(await api('allapot.php'));
+    setSzerver(await rpc('allapot'));
     setVerzio(await programVerzio());
     try {
       setTarhely(await navigator.storage?.persisted?.());
@@ -209,20 +209,13 @@ function Rendszerallapot() {
         ${szerver && szerver.allapot !== 200 &&
         html`<${Sor} cim="Szerver" ertek=${a?.hiba ?? 'nem érhető el'} allapot="hiba" />`}
         ${szerver?.allapot === 200 && html`
-          <${Sor} cim="PHP verzió" ertek=${a.php_verzio} allapot=${a.php_ok ? 'ok' : 'hiba'} />
-          ${Object.entries(a.bovitmenyek).map(([nev, ok]) => html`<${IgenNem} cim=${'Bővítmény: ' + nev} ok=${ok} />`)}
+          <${Sor} cim="Szerver" ertek="Supabase" allapot="ok" />
           <${Sor}
             cim="Adatbázis"
-            ertek=${a.adatbazis.allapot === 'ok' ? `ok (${a.adatbazis.verzio})` : a.adatbazis.allapot}
+            ertek=${a.adatbazis.allapot === 'ok' ? `ok (séma: ${a.sema_verzio})` : a.adatbazis.allapot}
             allapot=${a.adatbazis.allapot === 'ok' ? 'ok' : 'hiba'}
           />
-          <${Sor}
-            cim="HTTPS"
-            ertek=${a.https ? 'igen' : HELYI_GEP ? 'nem (helyben nem kell)' : 'nem'}
-            allapot=${a.https ? 'ok' : HELYI_GEP ? 'figy' : 'hiba'}
-          />
-          ${a.adatmappa_webgyokerben &&
-          html`<${Sor} cim="Adatmappa" ertek="a webgyökéren belül van (csak a .htaccess védi; ha lehet, tedd kívülre)" allapot="figy" />`}
+          <${Sor} cim="Mentések a szerveren" ertek=${`${a.mentesek.darab} db`} />
           <${Sor}
             cim="Óraeltérés a szerverhez képest"
             ertek=${Math.round((Date.parse(a.szerver_ido_utc) - Date.now()) / 1000) + ' mp'}

@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { html } from '../html.js';
 import { api } from '../api.js';
+import { rpc } from '../supabase.js';
 import { kimenoSzam } from '../db.js';
 import { szinkron } from '../sync.js';
 import { uzenet } from '../components/uzenet.js';
@@ -63,7 +64,7 @@ export function MentesKartya() {
   const fajlRef = useRef(null);
 
   useEffect(() => {
-    api('allapot.php').then((v) => setSzerver(v.allapot === 200 ? v.adat.mentesek : null));
+    rpc('allapot').then((v) => setSzerver(v.allapot === 200 ? v.adat.mentesek : { hiba: v.adat.hiba ?? 'nem érhető el' }));
   }, []);
 
   async function muvelet(nev, f) {
@@ -118,7 +119,7 @@ export function MentesKartya() {
     });
 
   const regi = !utolso || Date.now() - Date.parse(utolso) > EMLEKEZTETO_NAP * NAP_MS;
-  const legutobbiSzerver = szerver?.legutobbi?.find((m) => !m.fajl.includes('visszatoltes'));
+  const legutobbiSzerver = szerver?.legutobbi?.find((m) => m.tipus === 'napi');
 
   return html`
     <section class="kartya">

@@ -1,3 +1,4 @@
 preact 10.29.8  (npm, preact.module.js, preact-hooks.module.js)
 htm 3.1.1       (npm, htm.module.js)
 idb 8.0.4       (npm, build/index.js → idb.module.js)
+supabase-js 2.49.4 (npm, dist/umd/supabase.js → supabase.js; a 591-es darab csak Node-hoz kell, kimaradt)

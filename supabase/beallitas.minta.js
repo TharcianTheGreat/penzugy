@@ -1,4 +1,4 @@
-// A Supabase-projekt elérése. Ennek a fájlnak a másolata a supabase-beallitas.js (az nem kerül fel a
+// A Supabase-projekt elérése. Ennek a fájlnak a másolata a public/assets/js/supabase-beallitas.js (az nem kerül fel a
 // GitHubra): helyben kézzel töltöd ki, a közzétételkor a GitHub titkaiból (SUPABASE_URL,
 // SUPABASE_ANON_KEY) készül.
 //

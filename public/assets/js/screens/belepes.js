@@ -1,8 +1,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { html } from '../html.js';
-import { alapEszkozNev, belepes } from '../fiok.js';
+import { belepes } from '../fiok.js';
 import { helyiIr, helyiOlvas } from '../helyi.js';
-import { uzenet as rovidUzenet } from '../components/uzenet.js';
 
 /** Igaz, ha a mezőt a böngésző töltötte ki (mentett jelszóból), és azóta nem írtak bele. */
 function automatikusanKitoltott(mezo) {
@@ -19,24 +18,21 @@ function automatikusanKitoltott(mezo) {
 export function BelepesKepernyo({ onBelepve, hibauzenet }) {
   const [email, setEmail] = useState('');
   const [jelszo, setJelszo] = useState('');
-  const [eszkoz, setEszkoz] = useState(alapEszkozNev);
   const [uzenet, setUzenet] = useState('');
   const [kuldes, setKuldes] = useState(false);
-  // Kétlépcsős belépésnél a jelszó után a hitelesítő app kódja (vagy egy tartalékkód) következik.
+  // Kétlépcsős belépésnél a jelszó után a hitelesítő app kódja következik.
   const [kodLepes, setKodLepes] = useState(false);
   const [kod, setKod] = useState('');
-  const [tartalekkal, setTartalekkal] = useState(false);
   const kodRef = useRef(null);
   const kezziJelszo = Boolean(helyiOlvas('kezziJelszo', false));
 
   useEffect(() => {
     if (kodLepes) kodRef.current?.focus();
-  }, [kodLepes, tartalekkal]);
+  }, [kodLepes]);
 
   function visszaAJelszohoz() {
     setKodLepes(false);
     setKod('');
-    setTartalekkal(false);
     setUzenet('');
   }
 
@@ -48,25 +44,17 @@ export function BelepesKepernyo({ onBelepve, hibauzenet }) {
       return;
     }
     if (kodLepes && !kod.trim()) {
-      setUzenet(tartalekkal ? 'Írd be az egyik tartalékkódot.' : 'Írd be a hitelesítő app 6 jegyű kódját.');
+      setUzenet('Írd be a hitelesítő app 6 jegyű kódját.');
       return;
     }
     setKuldes(true);
-    const eredmeny = await belepes(email, jelszo, eszkoz, kodLepes ? kod.trim() : '');
+    const eredmeny = await belepes(email, jelszo, kodLepes ? kod.trim() : '');
     setKuldes(false);
     if (eredmeny.ok) {
       setJelszo('');
       setKod('');
       helyiIr('kezziJelszo', null);
       onBelepve(eredmeny.email);
-      if (eredmeny.tartalekMaradt !== null) {
-        // Az üzenetsáv csak a belépés utáni képernyőn van: megvárjuk, amíg megjelenik.
-        const maradt = eredmeny.tartalekMaradt;
-        setTimeout(
-          () => rovidUzenet(`Tartalékkóddal léptél be, még ${maradt} maradt. Ha kevés, kérj újakat a Beállításokban.`),
-          600
-        );
-      }
       return;
     }
     if (eredmeny.kellKod) {
@@ -99,33 +87,26 @@ export function BelepesKepernyo({ onBelepve, hibauzenet }) {
             <input type="password" autocomplete=${kezziJelszo ? 'off' : 'current-password'} required value=${jelszo}
               onInput=${(e) => setJelszo(e.currentTarget.value)} />
           </label>
-          <label class="mezo">
-            <span>Eszköz neve</span>
-            <input type="text" maxlength="60" value=${eszkoz}
-              onInput=${(e) => setEszkoz(e.currentTarget.value)} />
-          </label>
         `}
         ${kodLepes &&
         html`
           <p class="halvany">
-            ${tartalekkal
-              ? 'Írd be az egyik tartalékkódot (pl. abcde-23456). Mindegyik csak egyszer használható.'
-              : html`Nyisd meg a hitelesítő appot a telefonodon, és írd be a <strong>Penzugy</strong> alatt látható 6 jegyű kódot.`}
+            Nyisd meg a hitelesítő appot a telefonodon, és írd be a <strong>Penzugy</strong> alatt látható 6 jegyű
+            kódot. Ha két telefont is beállítottál, bármelyik kódja jó.
           </p>
           <label class="mezo">
-            <span>${tartalekkal ? 'Tartalékkód' : 'Hitelesítő kód'}</span>
+            <span>Hitelesítő kód</span>
             <input
               ref=${kodRef}
-              key=${tartalekkal ? 'tartalek' : 'app'}
               class="kod-mezo"
               type="text"
-              inputmode=${tartalekkal ? 'text' : 'numeric'}
+              inputmode="numeric"
               autocomplete="one-time-code"
               autocapitalize="off"
               spellcheck="false"
-              maxlength=${tartalekkal ? 20 : 6}
+              maxlength="6"
               value=${kod}
-              onInput=${(e) => setKod(tartalekkal ? e.currentTarget.value : e.currentTarget.value.replace(/\D/g, ''))}
+              onInput=${(e) => setKod(e.currentTarget.value.replace(/\D/g, ''))}
             />
           </label>
         `}
@@ -134,10 +115,6 @@ export function BelepesKepernyo({ onBelepve, hibauzenet }) {
         </button>
         ${kodLepes &&
         html`<div class="gombsor kozepre">
-          <button type="button" class="gomb kicsi" disabled=${kuldes}
-            onClick=${() => { setTartalekkal(!tartalekkal); setKod(''); setUzenet(''); }}>
-            ${tartalekkal ? 'Inkább az app kódját írom be' : 'Nincs nálam a telefon (tartalékkód)'}
-          </button>
           <button type="button" class="gomb kicsi" disabled=${kuldes} onClick=${visszaAJelszohoz}>Vissza</button>
         </div>`}
         <p class="hiba uzenet" role="alert">${uzenet}</p>
