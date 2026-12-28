@@ -783,6 +783,13 @@ begin
     end if;
     select s.ertek into szamlalo from penzugy.szinkron_szamlalo s;
     valasz := valasz || penzugy.letoltes(ota, szamlalo);
+    -- Napi pillanatkép (ha az adat változott, legfeljebb 10 percenként). Hiba esetén csak naplóz:
+    -- a szinkront sosem akasztja meg.
+    begin
+      perform penzugy.napi_mentes();
+    exception when others then
+      raise warning '[penzugy] napi mentés: %', sqlerrm;
+    end;
   end if;
 
   return valasz || jsonb_build_object(

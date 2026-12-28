@@ -52,6 +52,15 @@ A munka a `supabase` ágon folyik; a `main` ág a mostani, működő PHP-s vált
   szerveroldali tesztek ezért helyben, a PGlite-tal (böngésző nélküli, valódi Postgres) futnak; a
   felületet az éles projekten próbáljuk ki, mielőtt valódi adat kerül bele.
 - **Fotók:** az ingyenes keretbe 1 GB fér (kb. 3000 blokkfotó).
+- **Napi pillanatkép helye:** az adatbázisban van, ahová az ingyenes csomagban 500 MB fér. Egy
+  pillanatkép 3000 tranzakciónál kb. 1,5 MB (tömörítve kevesebb), a 30 napé így legfeljebb néhány
+  tíz MB. Ha egyszer szűkös lenne, kevesebb napot tartunk meg.
+- **Időkorlát:** a Supabase a belépett felhasználó kéréseit 8 másodperc után leállítja. Sok ezer
+  tranzakció visszatöltése ennél tovább tart (a teszt-adatbázisban 3000 tranzakció kb. 7 s), ezért
+  a visszatöltő függvény saját, 2 perces korlátot kap (`set statement_timeout`). Ha a Supabase ezt
+  mégsem venné figyelembe, a beállítás a `authenticated` szerepkörre is megadható.
+- **Adatok áthozása:** a PHP-s program letöltött mentése (4-es séma) közvetlenül visszatölthető
+  (a Supabase-séma az 5-ös számmal folytatja). Ez lesz az átköltözés módja.
 
 ## Lépések
 

@@ -255,4 +255,6 @@ insert into penzugy.kategoria (id, nev, szulo_id, tipus, ikon, szin, sorrend, ar
   ('5305b763-ad50-4e38-983d-0ace418dfff1', 'Kamat, hozam', null, 'bevetel', '📈', '#4d7c0f', 40, false, '2000-01-01 00:00:00+00', 1, false),
   ('1a9b18b4-7508-4907-94ce-b49c911ae3da', 'Egyéb bevétel', null, 'bevetel', '💰', '#65a30d', 50, false, '2000-01-01 00:00:00+00', 1, false);
 
-insert into penzugy.sema_verzio (verzio) values (1);
+-- A sémaverziók a PHP-s változat számozását folytatják (ott 1–4 volt), így a régi program mentése
+-- visszatölthető ide (a visszatöltés csak a nála újabb sémájú mentést utasítja el).
+insert into penzugy.sema_verzio (verzio) values (5);

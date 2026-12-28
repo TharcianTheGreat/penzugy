@@ -10,7 +10,16 @@ begin
     'adatbazis', jsonb_build_object('allapot', 'ok', 'verzio', current_setting('server_version')),
     'sema_verzio', (select max(verzio) from penzugy.sema_verzio),
     'szinkron_verzio', (select ertek from penzugy.szinkron_szamlalo),
-    'szerver_ido_utc', to_char(now() at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')
+    'szerver_ido_utc', to_char(now() at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'),
+    -- A szerveren tárolt mentések: darabszám és a legutóbbi öt (tartalom nélkül).
+    'mentesek', (select jsonb_build_object(
+                   'darab', count(*),
+                   'legutobbi', coalesce(jsonb_agg(l.m) filter (where l.n <= 5), '[]'))
+                   from (select jsonb_build_object('id', m.id, 'tipus', m.tipus, 'nap', m.nap,
+                                                   'ido', penzugy.ido_ki(m.keszult), 'szerver_verzio', m.szerver_verzio,
+                                                   'meret', pg_column_size(m.tartalom)) as m,
+                                row_number() over (order by m.keszult desc, m.id desc) as n
+                           from penzugy.mentes m) l)
   );
 end $$;
 
