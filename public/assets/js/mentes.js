@@ -1,32 +1,15 @@
 // Mentés letöltése, visszatöltése és CSV-export a böngészőből.
-import { api } from './api.js';
+// A mentés a Supabase mentes_letoltes() függvényéből jön; a CSV a helyi adatokból készül.
+import { rpc } from './supabase.js';
+import * as helyi from './db.js';
 import { helyiOlvas, helyiIr } from './helyi.js';
+import { csvFajlnev, csvKeszites } from './logic/csv.js';
 
 const LETOLTES_KULCS = 'utolsoMentesLetoltes';
 
-/** Egy szerveres fájl letöltése a böngészőbe (a belépési süti megy vele). */
-async function fajlLetoltes(utvonal, alapNev) {
-  let valasz;
-  try {
-    valasz = await fetch('api/' + utvonal, {
-      credentials: 'same-origin',
-      cache: 'no-store',
-      headers: { 'X-Requested-With': 'penzugy' },
-    });
-  } catch {
-    throw new Error('A szerver nem érhető el. A letöltéshez internet kell.');
-  }
-  if (!valasz.ok) {
-    let uzenet = `Hiba a letöltésnél (${valasz.status}).`;
-    try {
-      uzenet = (await valasz.json()).hiba ?? uzenet;
-    } catch {
-      // nem JSON hibaválasz
-    }
-    throw new Error(uzenet);
-  }
-  const nev = /filename="([^"]+)"/.exec(valasz.headers.get('Content-Disposition') ?? '')?.[1] ?? alapNev;
-  const url = URL.createObjectURL(await valasz.blob());
+/** Egy fájl letöltése a böngészőbe a megadott tartalommal. */
+function fajlMentese(nev, tartalom, tipus) {
+  const url = URL.createObjectURL(new Blob([tartalom], { type: tipus }));
   const a = document.createElement('a');
   a.href = url;
   a.download = nev;
@@ -37,8 +20,21 @@ async function fajlLetoltes(utvonal, alapNev) {
   return nev;
 }
 
+/** A mai nap a magyar idő szerint, ÉÉÉÉ-HH-NN. */
+function maiNap() {
+  return new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Budapest' }).format(new Date());
+}
+
+async function hivas(nev, parameterek, mivel) {
+  const { allapot, adat, offline } = await rpc(nev, parameterek);
+  if (offline) throw new Error(`A szerver nem érhető el. ${mivel} internet kell.`);
+  if (allapot !== 200) throw new Error(adat.hiba ?? `Szerverhiba (${allapot}).`);
+  return adat;
+}
+
 export async function mentesLetoltese() {
-  const nev = await fajlLetoltes('mentes.php', 'penzugy-mentes.json');
+  const mentes = await hivas('mentes_letoltes', undefined, 'A letöltéshez');
+  const nev = fajlMentese(`penzugy-mentes-${maiNap()}.json`, JSON.stringify(mentes), 'application/json');
   helyiIr(LETOLTES_KULCS, new Date().toISOString());
   return nev;
 }
@@ -47,11 +43,22 @@ export function utolsoLetoltes() {
   return helyiOlvas(LETOLTES_KULCS);
 }
 
-export function csvLetoltese(tol, ig) {
-  const p = new URLSearchParams();
-  if (tol) p.set('tol', tol);
-  if (ig) p.set('ig', ig);
-  return fajlLetoltes('export.php?' + p, 'penzugy-export.csv');
+export async function csvLetoltese(tol, ig) {
+  const [tranzakciok, atvezetesek, tarcak, boltok, kategoriak, cimkek] = await Promise.all(
+    ['tranzakcio', 'atvezetes', 'tarca', 'bolt', 'kategoria', 'cimke'].map((t) => helyi.osszes(t, { torolttel: true }))
+  );
+  const tartalom = csvKeszites({ tranzakciok, atvezetesek, tarcak, boltok, kategoriak, cimkek }, tol, ig);
+  return fajlMentese(csvFajlnev(tol, ig), tartalom, 'text/csv;charset=utf-8');
+}
+
+/** A szerveren tárolt mentések (napi pillanatképek, visszatöltés előttiek), a legújabb elöl. */
+export function szerverMentesek() {
+  return hivas('mentesek', undefined, 'Ehhez');
+}
+
+/** Egy szerveren tárolt mentés tartalma (visszatöltéshez). */
+export function szerverMentes(id) {
+  return hivas('mentes_tartalom', { mentes_id: id }, 'Ehhez');
 }
 
 /**
@@ -88,9 +95,6 @@ export function mentesOsszegzes(mentes) {
   return db;
 }
 
-export async function mentesVisszatoltese(mentes) {
-  const { allapot, adat, offline } = await api('mentes.php', { metodus: 'POST', adat: mentes, tomorites: true });
-  if (offline) throw new Error('A szerver nem érhető el. A visszatöltéshez internet kell.');
-  if (allapot !== 200) throw new Error(adat.hiba ?? `Hiba a visszatöltésnél (${allapot}).`);
-  return adat;
+export function mentesVisszatoltese(mentes) {
+  return hivas('mentes_visszatoltes', { p: mentes }, 'A visszatöltéshez');
 }

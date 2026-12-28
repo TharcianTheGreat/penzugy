@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'preact/hooks';
 import { html } from '../html.js';
-import { api } from '../api.js';
 import { rpc } from '../supabase.js';
+import { eszkozNeve } from '../logic/eszkoz.js';
 import { Fejlec } from '../components/elrendezes.js';
 import { KetlepcsosKartya, MentesKartya, PinKartya } from './biztonsag.js';
 import { programVerzio } from '../sw-kliens.js';
@@ -115,9 +115,9 @@ function EszkozokKartya({ offline }) {
   const [fut, setFut] = useState(false);
 
   async function betoltes() {
-    const { allapot, adat } = await api('eszkozok.php');
+    const { allapot, adat } = await rpc('munkamenetek');
     if (allapot === 200) {
-      setLista(adat.eszkozok);
+      setLista(adat);
       setHiba('');
     } else {
       setLista(null);
@@ -129,7 +129,7 @@ function EszkozokKartya({ offline }) {
   async function kileptetes(adat, kerdes) {
     if (!confirm(kerdes)) return;
     setFut(true);
-    const v = await api('eszkozok.php', { metodus: 'POST', adat });
+    const v = await rpc('munkamenet_kileptetes', { p: adat });
     setFut(false);
     if (v.allapot !== 200) setHiba(v.adat?.hiba ?? 'A kiléptetés nem sikerült.');
     await betoltes();
@@ -140,26 +140,27 @@ function EszkozokKartya({ offline }) {
     <section class="kartya">
       <h2>Belépett eszközök</h2>
       <p class="halvany">
-        Ha egy eszköz elveszett vagy már nem használod, itt kiléptetheted. A következő kérésénél kilép, és csak
-        e-mail-címmel és jelszóval (bekapcsolt kétlépcsős belépésnél a kóddal is) léphet be újra.
+        Ha egy eszköz elveszett vagy már nem használod, itt kiléptetheted. Azonnal kilép, és csak e-mail-címmel
+        és jelszóval (bekapcsolt kétlépcsős belépésnél a kóddal is) léphet be újra. Az eszköz nevét a böngészője
+        alapján írjuk ki.
       </p>
       ${lista &&
       html`<ul class="adatlista">
         ${lista.map((e) => html`
           <li class="adatsor">
             <span>
-              ${e.nev}${e.ez ? html` <strong>(ez az eszköz)</strong>` : ''}
-              <br /><small class="halvany">belépett: ${idoSzoveg(e.letrehozva)} · utoljára aktív: ${idoSzoveg(e.utolso_hasznalat)}</small>
+              ${eszkozNeve(e.eszkoz)}${e.ez ? html` <strong>(ez az eszköz)</strong>` : ''}
+              <br /><small class="halvany">belépett: ${idoSzoveg(e.letrehozva)} · utoljára aktív: ${idoSzoveg(e.utoljara)}${e.ketlepcsos ? ' · kóddal' : ''}</small>
             </span>
             ${!e.ez &&
             html`<button type="button" class="gomb kicsi veszely" disabled=${fut}
-              onClick=${() => kileptetes({ id: e.id }, `Kilépteted ezt az eszközt: ${e.nev}?`)}>Kiléptetés</button>`}
+              onClick=${() => kileptetes({ id: e.id }, `Kilépteted ezt az eszközt: ${eszkozNeve(e.eszkoz)}?`)}>Kiléptetés</button>`}
           </li>`)}
       </ul>`}
       ${masok.length > 1 &&
       html`<div class="gombsor">
         <button type="button" class="gomb veszely" disabled=${fut}
-          onClick=${() => kileptetes({ mindenMas: true }, `Kiléptetsz minden más eszközt (${masok.length} db)?`)}>
+          onClick=${() => kileptetes({ minden_mas: true }, `Kiléptetsz minden más eszközt (${masok.length} db)?`)}>
           Minden más eszköz kiléptetése
         </button>
       </div>`}

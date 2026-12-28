@@ -194,6 +194,11 @@ begin
      or not exists (select 1 from penzugy.jogosult_felhasznalo j where j.user_id = felhasznalo) then
     raise exception 'Ehhez a fiókhoz nincs hozzáférés.' using errcode = '42501';
   end if;
+  -- Egy kiléptetett eszköz (törölt munkamenet) azonnal kizárva, nem csak a belépése lejártakor.
+  if auth.jwt() ->> 'session_id' is not null
+     and not exists (select 1 from auth.sessions s where s.id = (auth.jwt() ->> 'session_id')::uuid) then
+    raise exception 'Ezt az eszközt kiléptették. Lépj be újra.' using errcode = '42501', hint = 'kileptetve';
+  end if;
   if coalesce(auth.jwt() ->> 'aal', 'aal1') <> 'aal2'
      and exists (select 1 from auth.mfa_factors f where f.user_id = felhasznalo and f.status = 'verified') then
     raise exception 'Add meg a hitelesítő app kódját.' using errcode = '42501', hint = 'aal2';

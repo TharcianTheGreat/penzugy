@@ -97,8 +97,11 @@ export async function rpc(nev, parameterek, { idokorlatMs = 0 } = {}) {
     }
     // Nincs válasz (nincs net, időtúllépés), vagy nem a Supabase válaszolt (pl. wifi-bejelentkező oldal).
     if (!status || status === 200) return { allapot: 0, adat: { hiba: 'A szerver nem érhető el.' }, offline: true };
-    if (status === 401 || error.hint === 'aal2') {
-      const uzenet = error.hint === 'aal2' ? 'Lépj be újra, a hitelesítő app kódjával.' : 'A belépés lejárt, lépj be újra.';
+    if (status === 401 || error.hint === 'aal2' || error.hint === 'kileptetve') {
+      const uzenet = {
+        aal2: 'Lépj be újra, a hitelesítő app kódjával.',
+        kileptetve: 'Ezt az eszközt kiléptették. Lépj be újra.',
+      }[error.hint] ?? 'A belépés lejárt, lépj be újra.';
       kileptetes(uzenet);
       return { allapot: 401, adat: { hiba: uzenet }, offline: false };
     }

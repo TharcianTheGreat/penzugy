@@ -12,12 +12,19 @@ import {
   mentesLetoltese,
   mentesOsszegzes,
   mentesVisszatoltese,
+  szerverMentes,
+  szerverMentesek,
   utolsoLetoltes,
 } from '../mentes.js';
 import { pinBeallitas, pinBeallitva, pinEllenorzes, pinFormatumOk, pinTorles, zarolas } from '../pin.js';
 import { qrSvgUtvonal } from '../logic/qr.js';
 
 const NAP_MS = 24 * 60 * 60 * 1000;
+const MENTES_TIPUS = {
+  napi: 'Napi mentés',
+  visszatoltes_elott: 'Visszatöltés előtti állapot',
+  visszaugras_elott: 'Megőrzött mentés (visszaugrás előtt)',
+};
 const EMLEKEZTETO_NAP = 7;
 
 const TIPUS_NEVEK = {
@@ -61,6 +68,7 @@ export function MentesKartya() {
   const [tol, setTol] = useState(`${new Date().getFullYear()}-01-01`);
   const [ig, setIg] = useState(maISO());
   const [beolvasott, setBeolvasott] = useState(null); // { nev, mentes, darab }
+  const [taroltak, setTaroltak] = useState(null); // a szerveren tárolt mentések listája, ha meg van nyitva
   const fajlRef = useRef(null);
 
   useEffect(() => {
@@ -102,6 +110,18 @@ export function MentesKartya() {
     });
   };
 
+  const taroltakMegnyitasa = () =>
+    muvelet('taroltak', async () => {
+      setTaroltak(await szerverMentesek());
+    });
+
+  const taroltValasztas = (m) =>
+    muvelet('beolvasas', async () => {
+      const mentes = await szerverMentes(m.id);
+      setTaroltak(null);
+      setBeolvasott({ nev: `${MENTES_TIPUS[m.tipus] ?? 'Mentés'} a szerverről`, mentes, darab: mentesOsszegzes(mentes) });
+    });
+
   const visszatoltes = () =>
     muvelet('visszatoltes', async () => {
       // Előbb minden menjen fel, hogy a visszatöltés ne ütközzön a tablet fel nem töltött változásaival.
@@ -134,8 +154,8 @@ export function MentesKartya() {
       </ul>
       ${regi &&
       html`<p class="figyelmeztetes">
-        Hetente tölts le egy mentést, és tedd el máshová is (pl. a Google Drive-ra): ha a tárhellyel baj
-        történik, ebből minden visszaállítható.
+        Hetente tölts le egy mentést, és tedd el máshová is (pl. a Google Drive-ra): ha a Supabase-fiókkal
+        baj történik, ebből minden visszaállítható.
       </p>`}
       <div class="gombsor">
         <button type="button" class="gomb fo" onClick=${letoltes} disabled=${!!folyamat}>
@@ -156,8 +176,9 @@ export function MentesKartya() {
 
       <h3 class="alcim">Visszatöltés mentésből</h3>
       <p class="halvany kis-szoveg">
-        A letöltött (.json) vagy a szerver napi mentése (.json.gz) is jó. A blokkfotókat a mentés nem
-        tartalmazza: azok a szerveren maradnak.
+        Egy letöltött mentésfájl (.json, a régi program mentése is jó), vagy a szerveren tárolt mentések
+        egyike (az elmúlt 30 nap napi mentései és a visszatöltések előtti állapotok). A blokkfotókat a mentés
+        nem tartalmazza: azok a szerveren maradnak.
       </p>
       <input ref=${fajlRef} type="file" accept=".json,.gz,application/json,application/gzip" hidden onChange=${fajlValasztas} />
       ${!beolvasott &&
@@ -165,7 +186,20 @@ export function MentesKartya() {
         <button type="button" class="gomb" onClick=${() => fajlRef.current?.click()} disabled=${!!folyamat}>
           ${folyamat === 'beolvasas' ? 'Beolvasás…' : 'Mentésfájl kiválasztása…'}
         </button>
+        <button type="button" class="gomb" onClick=${taroltak ? () => setTaroltak(null) : taroltakMegnyitasa} disabled=${!!folyamat}>
+          ${folyamat === 'taroltak' ? 'Betöltés…' : taroltak ? 'Lista bezárása' : 'Szerveren tárolt mentések…'}
+        </button>
       </div>`}
+      ${!beolvasott && taroltak &&
+      html`<ul class="adatlista">
+        ${taroltak.length === 0 && html`<li class="adatsor"><span class="halvany">Még nincs tárolt mentés.</span></li>`}
+        ${taroltak.map((m) => html`
+          <li class="adatsor">
+            <span>${MENTES_TIPUS[m.tipus] ?? m.tipus}<br />
+              <small class="halvany">${datumIdo(m.ido)} · ${m.darabszam?.tranzakcio ?? 0} tétel</small></span>
+            <button type="button" class="gomb kicsi" disabled=${!!folyamat} onClick=${() => taroltValasztas(m)}>Kiválasztás</button>
+          </li>`)}
+      </ul>`}
       ${beolvasott &&
       html`<div class="figyelmeztetes visszatoltes-doboz">
         <p><strong>${beolvasott.nev}</strong>, készült: ${datumIdo(beolvasott.mentes.keszult)}</p>
