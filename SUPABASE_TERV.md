@@ -51,7 +51,13 @@ A munka a `supabase` ágon folyik; a `main` ág a mostani, működő PHP-s vált
 - **Próba-példány (E3):** két ingyenes projekt fér egy fiókba, és az egyik a Projektkövető. A
   szerveroldali tesztek ezért helyben, a PGlite-tal (böngésző nélküli, valódi Postgres) futnak; a
   felületet az éles projekten próbáljuk ki, mielőtt valódi adat kerül bele.
-- **Fotók:** az ingyenes keretbe 1 GB fér (kb. 3000 blokkfotó).
+- **Fotók:** az ingyenes keretbe 1 GB fér (kb. 3000 blokkfotó). A feltöltés két lépés: a felület
+  a fájlt a Storage-ba tölti (`<azonosító>.jpg`), utána a `csatolmany_rogzitese()` függvénnyel
+  bejegyzi; a válasz `kod` mezője ugyanaz, mint eddig a `csatolmany.php` 409-es válaszáé, plusz
+  `nincs_fajl` (újra kell tölteni). A megjelenítés aláírt, rövid ideig érvényes címmel vagy a fájl
+  letöltésével megy. Két eltérés: a Storage a böngésző által megadott típust ellenőrzi, nem a fájl
+  tartalmát (a tároló privát, így ez csak a saját feltöltéseidet érinti); és csak a be nem
+  jegyzett fájl törölhető, így egy félbemaradt feltöltés maradéka eltakarítható.
 - **Napi pillanatkép helye:** az adatbázisban van, ahová az ingyenes csomagban 500 MB fér. Egy
   pillanatkép 3000 tranzakciónál kb. 1,5 MB (tömörítve kevesebb), a 30 napé így legfeljebb néhány
   tíz MB. Ha egyszer szűkös lenne, kevesebb napot tartunk meg.
@@ -72,6 +78,7 @@ A munka a `supabase` ágon folyik; a `main` ág a mostani, működő PHP-s vált
 | 4 | `szinkron(jsonb)` függvény; a mostani API-tesztek szinkronrésze átírva PGlite-ra | minden szinkronteszt zöld; a tablet ugyanúgy szinkronizál |
 | 5 | Fotók a Storage-ba | fotófeltöltés és -megjelenítés működik |
 | 6 | Mentés, visszatöltés, napi pillanatkép, CSV-export a felületen | a mentés–visszatöltés teszt zöld |
+|   | *Állapot: a 4–6. lépés szerveroldala kész és tesztelt (`020`–`040` SQL-fájlok). A felület átállítása (supabase-js hívások) a 3. lépéssel együtt megy, mert ahhoz kell a Supabase-projekt.* | |
 | 7 | GitHub Actions: tesztek, közzététel a Pages-re, napi ébresztő; a PHP-s részek törlése; leírások | az éles címen működik, az adatok áthozva |
 
 ## A felhasználó lépései (amikor odaérünk)

@@ -51,6 +51,31 @@ $$;
 create function auth.uid() returns uuid language sql stable as $$
   select nullif(auth.jwt() ->> 'sub', '')::uuid
 $$;
+
+-- A Storage a fájlok adatait ezekben a táblákban tartja. A feltöltést a Storage a belépett
+-- felhasználó nevében, sorszintű védelem mellett szúrja be (ezt utánozza a tesztek feltoltes() segédje).
+create schema storage;
+grant usage on schema storage to anon, authenticated, service_role;
+create table storage.buckets (
+  id text primary key,
+  name text not null,
+  public boolean default false,
+  file_size_limit bigint,
+  allowed_mime_types text[],
+  created_at timestamptz default now()
+);
+create table storage.objects (
+  id uuid primary key default gen_random_uuid(),
+  bucket_id text references storage.buckets (id),
+  name text,
+  owner uuid,
+  metadata jsonb,
+  created_at timestamptz default now(),
+  unique (bucket_id, name)
+);
+alter table storage.buckets enable row level security;
+alter table storage.objects enable row level security;
+grant all on storage.buckets, storage.objects to anon, authenticated, service_role;
 `;
 
 /** Az összes supabase/*.sql fájl, sorszám szerint. */
@@ -115,4 +140,14 @@ export async function hivas(db, kie, fuggveny, adat) {
   const sql = adat === undefined ? `select public.${fuggveny}() as e` : `select public.${fuggveny}($1::jsonb) as e`;
   const { rows } = await mint(db, kie, sql, adat === undefined ? [] : [JSON.stringify(adat)]);
   return rows[0].e;
+}
+
+/**
+ * Egy fájl feltöltése a Storage-ba úgy, ahogy a Storage teszi: a belépett felhasználó nevében, a
+ * storage.objects sorszintű védelme mellett. (A fájl tartalma itt nem kell, csak az adatai.)
+ */
+export async function feltoltes(db, kie, nev, { mime = 'image/jpeg', meret = 1234, tarolo = 'csatolmanyok' } = {}) {
+  return mint(db, kie,
+    `insert into storage.objects (bucket_id, name, owner, metadata) values ($1, $2, auth.uid(), $3::jsonb)`,
+    [tarolo, nev, JSON.stringify({ mimetype: mime, size: meret })]);
 }
