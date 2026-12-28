@@ -7,3 +7,6 @@ adat/mentesek/
 adat-teszt/
 adat/szinkron-csucs.json
 node_modules/
+
+# A Supabase-projekt címe és kulcsa: helyben kézzel, a közzétételkor a GitHub titkaiból készül.
+public/assets/js/supabase-beallitas.js
