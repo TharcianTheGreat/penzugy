@@ -1,5 +1,7 @@
 # Pénzügyi kezelő – fejlesztési terv Android tabletre
 
+> **Történeti dokumentum.** A régi, PHP + MySQL alapú változathoz készült (a git-előzményekben: `php-valtozat` címke). 2026 decemberében a program átköltözött a GitHub Pages + Supabase párosra; a mostani felépítés: [FEJLESZTES.md](FEJLESZTES.md). Az itt leírt funkciók és döntések nagy része ma is érvényes, de a szerverre (PHP, MySQL, FTP) vonatkozó részek már nem.
+
 > Ez a fájl egy új fejlesztési session indításához készült. Benne van a program célja, a technikai döntések, a felület, az adatmodell, az API és az ütemterv. A fejlesztést az „Ütemterv” fejezet 0. lépésével érdemes kezdeni.
 >
 > **2. változat (2026-11-26).** Az első változathoz képest: szerveroldali verziószámos szinkron, a tranzakció mint szinkronegység pontos szabályai, új segédtáblák (szinkronszámláló, belépési próbálkozások, sémaverzió), Preact + htm a felülethez, offline fotósor és tartós tárhely, CSRF-védelem, helyi fejlesztői környezet és egy új 0. lépés az ütemtervben.

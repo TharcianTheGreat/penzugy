@@ -1,14 +1,9 @@
-// A kétlépcsős belépés adatbázis nélküli részei: a QR-kód szerkezete és a TOTP-kódok számítása
-// (az RFC 6238 hivatalos tesztértékeivel). Futtatás: ./tesztek.sh
+// A kétlépcsős belépés QR-kódja (a kódokat a Supabase számolja és ellenőrzi). Futtatás: ./tesztek.sh
 // A QR-kódokat a fejlesztéskor a macOS beépített QR-olvasójával is beolvastuk (1–15. verzió).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
 import { qrMatrix, qrSvgUtvonal } from '../public/assets/js/logic/qr.js';
 
-const PHP = process.env.PHP ?? 'php';
-const TOTP = fileURLToPath(new URL('./api/totp.php', import.meta.url));
 
 /** A formátuminformáció kiolvasása a bal felső keresőjel mellől (ahová a qr.js írja). */
 function formatumBitek(m) {
@@ -55,33 +50,4 @@ test('QR: az SVG-útvonal a csendes zónával együtt méretezett', () => {
   assert.ok(meret > 29);
   assert.match(d, /^M\d+ \d+h1v1h-1z/);
   assert.ok(!/NaN|undefined/.test(d));
-});
-
-test('TOTP: az RFC 6238 tesztértékei, az elfogadási ablak és az újrahasználás tiltása', () => {
-  const ki = JSON.parse(
-    execFileSync(PHP, [
-      TOTP,
-      JSON.stringify({
-        titok_ascii: '12345678901234567890',
-        idok: [59, 1111111109, 1111111111, 1234567890, 2000000000, 20000000000],
-        tartalek: ' ABCDE-23456 ',
-      }),
-    ]).toString()
-  );
-  assert.equal(ki.titok, 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ');
-  assert.equal(ki.vissza, '12345678901234567890');
-  // Az RFC 8 jegyű értékeinek utolsó 6 jegye (a 6 jegyű kód ugyanígy számolódik).
-  assert.deepEqual(ki.kodok, ['287082', '081804', '050471', '005924', '279037', '353130']);
-  const most = Math.floor(1_000_000_000 / 30);
-  assert.equal(ki.lepes_most, most);
-  assert.equal(ki.lepes_elozo, most - 1, '30 mp óraeltérés még belefér');
-  assert.equal(ki.lepes_regi, null, '60 mp-es eltérés már nem');
-  assert.equal(ki.lepes_hasznalt, null, 'a már elfogadott kód másodszor nem jó');
-  assert.equal(ki.rossz_base32, null);
-  assert.equal(ki.tartalek, 'abcde23456');
-  assert.equal(ki.uj_titok_hossz, 32);
-  assert.equal(
-    ki.uri,
-    'otpauth://totp/Penzugy%3Ateszt%2Ba%40example.test?secret=JBSWY3DPEHPK3PXP&issuer=Penzugy&algorithm=SHA1&digits=6&period=30'
-  );
 });

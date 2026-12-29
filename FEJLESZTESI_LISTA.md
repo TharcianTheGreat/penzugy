@@ -1,5 +1,7 @@
 # Fejlesztési lista (2026-12-10)
 
+> **Történeti dokumentum.** A régi, PHP + MySQL alapú változathoz készült (a git-előzményekben: `php-valtozat` címke). 2026 decemberében a program átköltözött a GitHub Pages + Supabase párosra; a mostani felépítés: [FEJLESZTES.md](FEJLESZTES.md). Az itt leírt funkciók és döntések nagy része ma is érvényes, de a szerverre (PHP, MySQL, FTP) vonatkozó részek már nem.
+
 Javasolt fejlesztések fontossági sorrendben. A hibák részletei a [HIBALISTA.md](HIBALISTA.md)-ben vannak (A1, B4…). A v2 és v3 funkciók leírása a [TERV.md](TERV.md) „Későbbi verziók” részében található.
 
 **Jelölések**

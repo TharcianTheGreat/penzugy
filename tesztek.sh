@@ -1,15 +1,13 @@
 #!/usr/bin/env bash
-# Az összes teszt futtatása. A Macen, a deploy.sh-ban és a GitHubon is ez fut, így mindenhol
-# ugyanazt jelenti, hogy „a tesztek rendben vannak”.
+# Az összes teszt futtatása. A Macen és a GitHubon (tesztek.yml, kozzetetel.yml) is ez fut, így
+# mindenhol ugyanazt jelenti, hogy „a tesztek rendben vannak”.
 #
 #   ./tesztek.sh            minden teszt, részletes kimenettel
-#   ./tesztek.sh --rovid    csak az eredmény; hibánál a hibás tesztek (a deploy.sh ezt használja)
+#   ./tesztek.sh --rovid    csak az eredmény; hibánál a hibás tesztek
 #
 # Mit ellenőriz:
-#   1. a PHP-fájlok szintaxisát (public/, bin/, tests/);
-#   2. az összes tesztet (a tests/ mappa *.test.mjs fájljai);
-#   3. hogy egyetlen tesztcsoport sem maradt ki (pl. a szerveroldali tesztek, ha nincs
-#      adat-teszt/config.php – beállítás: FEJLESZTES.md, „Szerveroldali tesztek”).
+#   1. az összes tesztet (a tests/ mappa *.test.mjs fájljai);
+#   2. hogy egyetlen tesztcsoport sem maradt ki (pl. a Supabase-adatbázis tesztjei a PGlite nélkül).
 #
 # A teszteket kifejezett fájllistával és rögzített kimeneti formátummal indítja, ezért a Node 20-as,
 # 24-es és 26-os verziójával is ugyanúgy működik. (A `node --test tests/` mappanévvel nem minden
@@ -25,7 +23,7 @@ PGLITE_VERZIO=0.3.15
 for kapcsolo in "$@"; do
   case "$kapcsolo" in
     --rovid) ROVID=1 ;;
-    -h|--help) sed -n '2,16p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,13p' "$0"; exit 0 ;;
     *) echo "Ismeretlen kapcsoló: $kapcsolo" >&2; exit 1 ;;
   esac
 done
@@ -60,31 +58,13 @@ if ! node -e 'process.exit(Number(process.versions.node.split(".")[0]) >= 20 ? 0
   echo "A tesztekhez legalább 20-as Node.js kell (most: $(node -v))." >&2
   exit 1
 fi
-if ! command -v php >/dev/null; then
-  echo "A tesztekhez PHP kell (telepítés: brew install php)." >&2
-  exit 1
-fi
-
 # A Supabase-adatbázis tesztjei a PGlite-ot (memóriában futó Postgres) használják.
 if [[ ! -f node_modules/@electric-sql/pglite/package.json ]]; then
   echo "A Supabase-tesztekhez kell a PGlite. Telepítés: npm install --no-save @electric-sql/pglite@$PGLITE_VERZIO" >&2
   exit 1
 fi
 
-# 1. PHP-szintaxis
-hibas=0
-while IFS= read -r -d '' fajl; do
-  if ! php -l "$fajl" >/dev/null 2>&1; then
-    php -l "$fajl" >&2 || true
-    hibas=1
-  fi
-done < <(find public bin tests -name '*.php' -print0)
-if [[ $hibas == 1 ]]; then
-  echo "PHP-szintaxishiba." >&2
-  exit 1
-fi
-
-# 2. A tesztek
+# 1. A tesztek
 fajlok=()
 while IFS= read -r -d '' fajl; do
   fajlok+=("$fajl")
@@ -120,16 +100,11 @@ if [[ $allapot != 0 ]]; then
   exit 1
 fi
 
-# 3. Semmi nem maradt ki. A kihagyott tesztcsoportot az összesítő nem számolja a „skipped” közé,
+# 2. Semmi nem maradt ki. A kihagyott tesztcsoportot az összesítő nem számolja a „skipped” közé,
 # a TAP-ban viszont ott a # SKIP jelzés.
 if grep -q '# SKIP' "$TAP"; then
   echo "Egyes tesztek kimaradtak, ezért az eredmény nem teljes:" >&2
   grep '# SKIP' "$TAP" | sed 's/^ *//' >&2
-  echo "(A szerveroldali tesztekhez kell az adat-teszt/config.php – beállítás: FEJLESZTES.md, „Szerveroldali tesztek”.)" >&2
-  exit 1
-fi
-if ! grep -qE '^ok [0-9]+ - API( |$)' "$TAP"; then
-  echo "A szerveroldali tesztek (az „API” csoport) nem futottak le." >&2
   exit 1
 fi
 
@@ -139,4 +114,4 @@ if ! grep -qE '^ok [0-9]+ - Supabase: ' "$TAP"; then
 fi
 
 osszes="$(sed -n 's/^# tests //p' "$TAP" | head -1)"
-echo "Minden teszt rendben ($osszes teszt; Node $(node -v), PHP $(php -r 'echo PHP_VERSION;'))."
+echo "Minden teszt rendben ($osszes teszt; Node $(node -v))."

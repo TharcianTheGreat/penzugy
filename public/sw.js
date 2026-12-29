@@ -1,5 +1,5 @@
 // Service worker: eltárolja az app fájljait, így a program internet nélkül is elindul.
-// Frissítéskor a VERZIO-t a deploy.sh emeli; ettől lesz új gyorsítótár, és a tablet felajánlja az újratöltést.
+// Közzétételkor a VERZIO-t a GitHub Actions (kozzetetel.yml) cseréli; ettől lesz új gyorsítótár, és a tablet felajánlja az újratöltést.
 const VERZIO = 1;
 const CACHE = `penzugy-v${VERZIO}`;
 
@@ -25,7 +25,6 @@ const FAJLOK = [
   'assets/js/sync.js',
   'assets/js/adat.js',
   'assets/js/html.js',
-  'assets/js/api.js',
   'assets/js/supabase.js',
   'assets/js/ketlepcsos.js',
   // Helyben kézzel, a közzétételkor a GitHub titkaiból készül (nincs a gitben).
@@ -113,8 +112,6 @@ self.addEventListener('fetch', (esemeny) => {
   if (keres.method !== 'GET') return;
   const url = new URL(keres.url);
   if (url.origin !== self.location.origin) return;
-  // Az API mindig a hálózatra megy; az offline adatokat az IndexedDB adja (3. lépés).
-  if (url.pathname.includes('/api/')) return;
 
   // Minden oldalbetöltés az index.html-t kapja (hash alapú útválasztás).
   const cel = keres.mode === 'navigate' ? 'index.html' : keres;

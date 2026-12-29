@@ -78,7 +78,7 @@ A munka a `supabase` ágon folyik; a `main` ág a mostani, működő PHP-s vált
 | 4 | `szinkron(jsonb)` függvény; a mostani API-tesztek szinkronrésze átírva PGlite-ra | minden szinkronteszt zöld; a tablet ugyanúgy szinkronizál |
 | 5 | Fotók a Storage-ba | fotófeltöltés és -megjelenítés működik |
 | 6 | Mentés, visszatöltés, napi pillanatkép, CSV-export a felületen | a mentés–visszatöltés teszt zöld |
-|   | *Állapot (2026-12-29): az 1–6. lépés kész, és az éles projekten kipróbálva: belépés, kétlépcsős belépés, szinkron, fotók, belépett eszközök (`050`), mentés letöltése/visszatöltése, tárolt mentések, CSV a böngészőben. A felület már nem hív PHP-t; a 7. lépés (Pages, ébresztés, adatáthozás, a PHP törlése) van hátra.* | |
+|   | *Állapot (2026-12-29): az 1–6. lépés kész, és az éles projekten kipróbálva: belépés, kétlépcsős belépés, szinkron, fotók, belépett eszközök (`050`), mentés letöltése/visszatöltése, tárolt mentések, CSV a böngészőben. A felület már nem hív PHP-t. 7. lépés: a PHP-s részek törölve (a `php-valtozat` címkénél megvannak), közzététel és ébresztés megírva (`kozzetetel.yml`, `ebresztes.yml`); a régi adatot nem hoztuk át (egyetlen próbatétel volt).* | |
 | 7 | GitHub Actions: tesztek, közzététel a Pages-re, napi ébresztő; a PHP-s részek törlése; leírások | az éles címen működik, az adatok áthozva |
 
 ## A felhasználó lépései (amikor odaérünk)

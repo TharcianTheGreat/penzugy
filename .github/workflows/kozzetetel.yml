@@ -1,0 +1,65 @@
+# Közzététel a GitHub Pages-en: minden feltöltéskor a main ágra (vagy kézzel indítva).
+# Előbb lefutnak a tesztek; csak ha mind zöld, akkor kerül ki az új változat.
+# Szükséges titkok (Settings → Secrets and variables → Actions): SUPABASE_URL és SUPABASE_KULCS
+# (a nyilvános, „publishable” kulcs; a titkos kulcsot a beallitas-generalas.mjs visszautasítja).
+name: Közzététel GitHub Pages-re
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# Alapból csak olvasás; a közzétételhez szükséges jogokat csak a deploy lépés kapja meg.
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '26'
+
+      - name: Tesztek
+        run: |
+          npm install --no-save --no-package-lock @electric-sql/pglite@0.3.15
+          ./tesztek.sh
+
+      - name: Supabase-beállítások
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_KULCS: ${{ secrets.SUPABASE_KULCS }}
+        run: node scripts/beallitas-generalas.mjs
+
+      # Új gyorsítótár-verzió minden közzétételnél: ebből tudja meg a telepített app, hogy frissítés van.
+      - name: Verzió a service workerbe
+        run: |
+          sed -i "s/^const VERZIO = .*/const VERZIO = '${GITHUB_SHA::10}';/" public/sw.js
+          grep -q "^const VERZIO = '${GITHUB_SHA::10}';" public/sw.js
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: public
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

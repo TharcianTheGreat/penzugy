@@ -1,8 +1,5 @@
-# Automatikus ellenőrzés: minden feltöltéskor (push) lefut a PHP-szintaxis-ellenőrzés és az összes teszt.
-# Három összeállításban fut, mert a tárhely még nincs kiválasztva: a legrégebbi elvárt PHP-val (8.1),
-# egy friss PHP-val, valamint MariaDB-vel és MySQL-lel is. Mindegyik saját, eldobható adatbázist kap.
-# Valódi adathoz és jelszóhoz nem nyúl: a lenti adatbázis-jelszavak csak ennek az ideiglenes,
-# a futás végén törlődő gépnek szólnak.
+# Automatikus ellenőrzés: minden feltöltéskor (push) lefut az összes teszt, köztük a Supabase-adatbázis
+# tesztjei egy memóriában futó Postgresen (PGlite). Valódi adathoz és kulcshoz nem nyúl.
 name: Tesztek
 
 on:
@@ -18,79 +15,22 @@ defaults:
 
 jobs:
   tesztek:
-    name: PHP ${{ matrix.php }} + ${{ matrix.db }}
+    name: Tesztek (Node)
     runs-on: ubuntu-latest
-    timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - php: '8.1'
-            db: 'mariadb:10.6'
-            ellenorzes: 'healthcheck.sh --connect --innodb_initialized'
-          - php: '8.4'
-            db: 'mariadb:11.4'
-            ellenorzes: 'healthcheck.sh --connect --innodb_initialized'
-          - php: '8.3'
-            db: 'mysql:8.4'
-            ellenorzes: 'mysqladmin ping -h 127.0.0.1 -uroot -pci-root --silent'
-    services:
-      db:
-        image: ${{ matrix.db }}
-        # A MariaDB-kép is érti a MYSQL_ kezdetű neveket.
-        env:
-          MYSQL_ROOT_PASSWORD: ci-root
-          MYSQL_DATABASE: penzugy_teszt
-          MYSQL_USER: penzugy
-          MYSQL_PASSWORD: ci-jelszo
-        ports:
-          - 3306:3306
-        options: >-
-          --health-cmd="${{ matrix.ellenorzes }}"
-          --health-interval=5s
-          --health-timeout=5s
-          --health-retries=30
-
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-
-      # Külső (nem a GitHub által írt) kiegészítő, ezért egy konkrét, ellenőrzött kiadáshoz rögzítve:
-      # így a szerzője nem cserélheti ki alattunk. Frissítés: FEJLESZTES.md, „Automatikus tesztek a GitHubon”.
-      - uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # 2.41.0
-        with:
-          php-version: ${{ matrix.php }}
-          extensions: pdo_mysql, mbstring, zlib, fileinfo
-          coverage: none
 
       - uses: actions/setup-node@v7
         with:
           # Rögzített főverzió: a GitHub így nem vált magától újabb Node-ra.
           node-version: '26'
 
-      - name: Teszt-beállítás
-        run: |
-          mkdir -p adat-teszt
-          cat > adat-teszt/config.php <<'PHP'
-          <?php
-          return [
-              'db' => [
-                  'host' => '127.0.0.1',
-                  'port' => 3306,
-                  'nev' => 'penzugy_teszt',
-                  'felhasznalo' => 'penzugy',
-                  'jelszo' => 'ci-jelszo',
-              ],
-              'debug' => true,
-          ];
-          PHP
-
       - name: PGlite (a Supabase-adatbázis tesztjeihez)
         # Rögzített verzió; ugyanez a szám áll a tesztek.sh-ban is.
         run: npm install --no-save --no-package-lock @electric-sql/pglite@0.3.15
 
       - name: Tesztek
-        # Ugyanaz a szkript, amit a Macen a deploy.sh is futtat feltöltés előtt: PHP-szintaxis,
-        # minden teszt, és hiba, ha egy tesztcsoport kimaradna (pl. nem találná az adatbázist).
         run: ./tesztek.sh

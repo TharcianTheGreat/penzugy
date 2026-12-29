@@ -1,8 +1,7 @@
-// A kimenő sor tiszta függvényei és az API-hívó segéd. Futtatás: ./tesztek.sh
+// A kimenő sor tiszta függvényei. Futtatás: ./tesztek.sh
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ervenyesValasz, hibasLeiras, kuldesiSorrend } from '../public/assets/js/logic/kimeno.js';
-import { api } from '../public/assets/js/api.js';
 
 const tetel = (tipus, sorszam, adat = {}) => ({ kulcs: `${tipus}:${sorszam}`, tipus, sorszam, adat });
 
@@ -40,41 +39,6 @@ test('szinkronválasz ellenőrzése', () => {
   assert.ok(!ervenyesValasz({ hiba: 'x' }, 0), 'nincs verzió');
   assert.ok(!ervenyesValasz({ verzio: 3, valtozasok: [] }, 0), 'a változások nem tömbként jönnek');
   assert.ok(!ervenyesValasz(null, 0));
-});
-
-test('api(): a nem JSON 200-as válasz (pl. wifi-bejelentkező oldal) nem siker, hanem „offline”', async () => {
-  const eredeti = globalThis.fetch;
-  try {
-    globalThis.fetch = async () => new Response('<html>Bejelentkezés a wifire</html>', { status: 200 });
-    const v = await api('szinkron.php');
-    assert.equal(v.offline, true);
-    assert.equal(v.allapot, 0);
-
-    globalThis.fetch = async () => new Response('<html>Bad gateway</html>', { status: 502 });
-    const h = await api('szinkron.php');
-    assert.equal(h.offline, false);
-    assert.equal(h.allapot, 502);
-    assert.match(h.adat.hiba, /502/);
-
-    globalThis.fetch = async () => Response.json({ verzio: 1 });
-    assert.equal((await api('szinkron.php')).allapot, 200);
-  } finally {
-    globalThis.fetch = eredeti;
-  }
-});
-
-test('api(): időkorlát után „offline” (lassú hálózat indításkor)', async () => {
-  const eredeti = globalThis.fetch;
-  try {
-    globalThis.fetch = (url, { signal }) =>
-      new Promise((_, elutasit) => signal.addEventListener('abort', () => elutasit(new Error('megszakítva'))));
-    const kezdet = Date.now();
-    const v = await api('en.php', { idokorlatMs: 50 });
-    assert.equal(v.offline, true);
-    assert.ok(Date.now() - kezdet < 2000);
-  } finally {
-    globalThis.fetch = eredeti;
-  }
 });
 
 import { kovetkezoModositas } from '../public/assets/js/logic/kimeno.js';

@@ -1,5 +1,7 @@
 # Hibalista (kritikus átnézés, 2026-12-10)
 
+> **Történeti dokumentum.** A régi, PHP + MySQL alapú változathoz készült (a git-előzményekben: `php-valtozat` címke). 2026 decemberében a program átköltözött a GitHub Pages + Supabase párosra; a mostani felépítés: [FEJLESZTES.md](FEJLESZTES.md). Az itt leírt funkciók és döntések nagy része ma is érvényes, de a szerverre (PHP, MySQL, FTP) vonatkozó részek már nem.
+
 Tíz automatikus átnéző talált 114 jelzést, ezek összevonva 72 különböző hibát adtak.
 A magas és közepes súlyúakat kézzel is ellenőriztem a kódban; az alacsonyaknak csak egy részét.
 Az R1-… számok a lap alján lévő technikai függelékre mutatnak.

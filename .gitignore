@@ -1,4 +1,5 @@
 .DS_Store
+# A régi, PHP-s változat helyi fájljai (a gépen még megvannak; nehogy bekerüljenek a gitbe).
 deploy.env
 adat/config.php
 adat/config.szerver.php

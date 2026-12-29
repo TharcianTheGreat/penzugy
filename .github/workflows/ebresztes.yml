@@ -1,0 +1,29 @@
+# Napi „ébresztés”: az ingyenes Supabase-projekt egy hét tétlenség után elalszik. Ez a munkafolyamat
+# naponta egyszer megszólítja (belépés nélkül, így adatot nem kap, csak „nincs jogosultság” választ).
+# Ha a projekt nem válaszol rendesen (pl. már elaludt), a futás piros lesz, és a GitHub e-mailt küld.
+# Figyelem: a GitHub 60 nap tétlenség után kikapcsolja az időzített futásokat egy nyilvános tárolóban;
+# előtte e-mailben szól, és egy kattintással újra bekapcsolható (Actions → Ébresztés → Enable).
+name: Ébresztés (Supabase)
+
+on:
+  schedule:
+    - cron: '23 5 * * *'
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  ebresztes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: A Supabase-projekt megszólítása
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_KULCS: ${{ secrets.SUPABASE_KULCS }}
+        run: |
+          kod=$(curl -s -o /dev/null -w '%{http_code}' --max-time 30 -X POST "${SUPABASE_URL%/}/rest/v1/rpc/allapot" \
+            -H "apikey: $SUPABASE_KULCS" -H 'Content-Type: application/json' -d '{}')
+          echo "A szerver válasza: $kod"
+          # 401: a szerver él, és belépés nélkül nem ad adatot – ez a jó válasz.
+          test "$kod" = 401
