@@ -1,4 +1,5 @@
-// Áttekintő: tárcaegyenlegek a választott tárcacsoportra, havi költés kategóriánként, utolsó tételek.
+// Áttekintő: tárcaegyenlegek a választott tárcacsoportra, havi költés kategóriánként (kördiagram és sávok),
+// utolsó tételek.
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { html } from '../html.js';
 import { useKimenoKulcsok, useMa, useTipus } from '../adat.js';
@@ -8,6 +9,7 @@ import { datumSzoveg } from '../logic/rogzites.js';
 import {
   csoportTarcai, haviKategoriank, honapEltolas, honapHatarai, honapSzoveg, tarcaEgyenlegek,
 } from '../logic/egyenleg.js';
+import { cikkSzinek, korcikkek } from '../logic/kordiagram.js';
 import { kategoriaIkon, kategoriaTeljesNev, nevSzerint, rendezes, tarcaTipus } from '../logic/torzsadat.js';
 import { Fejlec } from '../components/elrendezes.js';
 import { ChipValaszto } from '../components/urlap.js';
@@ -55,6 +57,32 @@ function TarcaEgyenlegek({ tarcak, egyenlegek }) {
 
 // Havi költés --------------------------------------------------------------------------------
 
+const szazalek = (resz, egesz) => Math.round((resz / egesz) * 100);
+
+/** Gyűrű alakú kördiagram; egy cikkre koppintva kijelöli (és lent kinyitja) a kategóriát. */
+export function KorDiagram({ kategoriak, osszesen, szinek, kijelolt, onValaszt }) {
+  const k = kategoriak.find((x) => x.id === kijelolt);
+  return html`
+    <div class="kordiagram">
+      <svg viewBox="0 0 100 100" role="img" aria-label="Kördiagram a kategóriák arányáról">
+        ${korcikkek(kategoriak).map((c) => {
+          const kat = kategoriak.find((x) => x.id === c.id);
+          return html`<path d=${c.d} fill=${szinek.get(c.id)} fill-rule="evenodd"
+            class=${'cikk' + (kijelolt && kijelolt !== c.id ? ' halvanyitott' : '')}
+            onClick=${() => onValaszt(kijelolt === c.id ? null : c.id)}>
+            <title>${kat.nev}: ${forint(kat.osszeg)} (${szazalek(kat.osszeg, osszesen)}%)</title>
+          </path>`;
+        })}
+      </svg>
+      <div class="kordiagram-kozep" aria-live="polite">
+        ${k
+          ? html`<span class="kozep-ikon">${k.ikon}</span><strong>${szazalek(k.osszeg, osszesen)}%</strong><small>${k.nev}</small>`
+          : html`<small>összesen</small><strong>${forint(osszesen)}</strong>`}
+      </div>
+    </div>
+  `;
+}
+
 function HaviKoltes({ tranzakciok, kategoriak, tarcaHalmaz, csoportNev }) {
   const maHonap = useMa().slice(0, 7);
   const [honap, setHonap] = useState(maHonap);
@@ -73,6 +101,7 @@ function HaviKoltes({ tranzakciok, kategoriak, tarcaHalmaz, csoportNev }) {
   const elozo = haviKategoriank({ tranzakciok, kategoriak }, honapEltolas(honap, -1), { tipus, tarcaHalmaz }).osszesen;
   const kulonbseg = adat.osszesen - elozo;
   const max = adat.kategoriak[0]?.osszeg ?? 0;
+  const szinek = cikkSzinek(adat.kategoriak);
   const { tol, ig } = honapHatarai(honap);
 
   return html`
@@ -92,6 +121,9 @@ function HaviKoltes({ tranzakciok, kategoriak, tarcaHalmaz, csoportNev }) {
       ${csoportNev && html`<small class="halvany">Csak a(z) „${csoportNev}” tárcáiból fizetett rész, arányosan.</small>`}
     </div>
     ${!adat.kategoriak.length && html`<p class="halvany">Ebben a hónapban nincs ${tipus === 'kiadas' ? 'kiadás' : 'bevétel'}.</p>`}
+    ${adat.kategoriak.length > 0 &&
+    html`<${KorDiagram} kategoriak=${adat.kategoriak} osszesen=${adat.osszesen} szinek=${szinek}
+      kijelolt=${nyitott} onValaszt=${setNyitott} />`}
     <ul class="kategoria-savok">
       ${adat.kategoriak.map((k) => html`
         <li>
@@ -101,9 +133,9 @@ function HaviKoltes({ tranzakciok, kategoriak, tarcaHalmaz, csoportNev }) {
               <span class="sav-ikon">${k.ikon}</span>
               <span class="sav-nev">${k.nev}</span>
               <span class="sav-osszeg">${forint(k.osszeg)}</span>
-              <span class="sav-szazalek halvany">${Math.round((k.osszeg / adat.osszesen) * 100)}%</span>
+              <span class="sav-szazalek halvany">${szazalek(k.osszeg, adat.osszesen)}%</span>
             </span>
-            <span class="sav-hatter"><span class="sav" style=${{ width: `${(k.osszeg / max) * 100}%`, background: k.szin ?? 'var(--fo)' }}></span></span>
+            <span class="sav-hatter"><span class="sav" style=${{ width: `${(k.osszeg / max) * 100}%`, background: szinek.get(k.id) }}></span></span>
           </button>
           ${nyitott === k.id && html`
             <div class="sav-reszletek">

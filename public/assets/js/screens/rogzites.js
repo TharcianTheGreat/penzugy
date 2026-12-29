@@ -1,14 +1,15 @@
 // Bontásos rögzítés. Útvonalak: #/rogzites (új kiadás), #/rogzites?tipus=bevetel, #/rogzites/<id> (szerkesztés).
 //
-// A bontás- és a fizetési sorok közül az első a „maradék”: összege végösszeg − a többi sor, így az utolsó
-// tételt soha nem kell beírni. A számbillentyűzet mindig az aktív összegmezőbe ír.
+// A bontássorok összegei egymástól függetlenek; ha a végösszeg nincs beírva, az a bontások összege, ha be van
+// írva és eltér, azt jelezzük. A fizetési sorok közül az első a „maradék” (végösszeg − a többi sor).
+// A számbillentyűzet mindig az aktív összegmezőbe ír (logika: logic/rogzites.js).
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { html } from '../html.js';
 import { useTipus, useVaroFotok } from '../adat.js';
 import * as helyi from '../db.js';
 import { forint } from '../logic/penz.js';
 import {
-  alapTarca, allapotRekordbol, billentyu, datumISO, ellenorzes, maradekkal, tranzakcioRekord, ujSor,
+  alapTarca, allapotRekordbol, billentyu, datumISO, ellenorzes, szamitas, tranzakcioRekord, ujSor,
 } from '../logic/rogzites.js';
 import { kategoriaIkon, kategoriaTeljesNev, nevSzerint, tarcaTipus } from '../logic/torzsadat.js';
 import { Fejlec } from '../components/elrendezes.js';
@@ -94,9 +95,9 @@ function RogzitoUrlap({ meglevo, kezdoTipus, adatok }) {
   }, []);
 
   const kiadas = a.tipus === 'kiadas';
-  const tetelek = maradekkal(a.vegosszeg, a.tetelek);
-  const fizetesek = maradekkal(a.vegosszeg, a.fizetesek);
-  const ell = ellenorzes({ tipus: a.tipus, vegosszeg: a.vegosszeg, tetelek, fizetesek });
+  const sz = szamitas(a);
+  const { tetelek, fizetesek } = sz;
+  const ell = ellenorzes({ tipus: a.tipus, ...sz });
   const vissza = meglevo ? '#/lista/' + meglevo.id : '#/';
 
   // Állapotmódosítók -------------------------------------------------------------------
@@ -279,8 +280,15 @@ function RogzitoUrlap({ meglevo, kezdoTipus, adatok }) {
   const osszegGomb = (mezo, sor) => {
     if (sor.maradek) {
       return html`<span class="sor-osszeg maradek" title="A maradékot kapja">
-        <small>maradék</small>${a.vegosszeg ? forint(sor.osszeg) : '–'}
+        <small>maradék</small>${sz.vegosszeg ? forint(sor.osszeg) : '–'}
       </span>`;
+    }
+    if (sor.egesz) {
+      return html`<button type="button" class=${'sor-osszeg egesz' + (aktivE(mezo, sor.id) ? ' aktiv' : '')}
+        title="Egyetlen bontássor: a teljes végösszeget kapja. Koppints rá, ha külön összeget írnál be."
+        onClick=${() => setAktiv({ mezo, id: sor.id })}>
+        <small>teljes összeg</small>${sz.vegosszeg ? forint(sz.vegosszeg) : '–'}
+      </button>`;
     }
     return html`<button type="button" class=${'sor-osszeg' + (aktivE(mezo, sor.id) ? ' aktiv' : '')}
       onClick=${() => setAktiv({ mezo, id: sor.id })}>
@@ -356,7 +364,7 @@ function RogzitoUrlap({ meglevo, kezdoTipus, adatok }) {
   };
 
   const ellenorzoSav = (hiba, okSzoveg) =>
-    a.vegosszeg > 0 &&
+    sz.vegosszeg > 0 &&
     html`<p class=${'ellenorzo-sav' + (hiba ? ' hibas' : '')} role=${hiba ? 'alert' : undefined}>${hiba ?? okSzoveg}</p>`;
 
   const csatolt = elo(useTipus('csatolmany') ?? []).filter((c) => c.tranzakcio_id === a.id);
@@ -378,8 +386,8 @@ function RogzitoUrlap({ meglevo, kezdoTipus, adatok }) {
             opciok=${[{ kulcs: 'kiadas', nev: 'Kiadás' }, { kulcs: 'bevetel', nev: 'Bevétel' }]} />`}
           <button type="button" class=${'vegosszeg' + (aktivE('vegosszeg') ? ' aktiv' : '')}
             onClick=${() => setAktiv({ mezo: 'vegosszeg' })}>
-            <small>Végösszeg</small>
-            <strong>${a.vegosszeg === null ? '0 Ft' : forint(a.vegosszeg)}</strong>
+            <small>Végösszeg${sz.auto && sz.vegosszeg ? ' (a bontások összege)' : ''}</small>
+            <strong>${sz.vegosszeg === null ? '0 Ft' : forint(sz.vegosszeg)}</strong>
           </button>
           <div class="mezo">
             <span class="mezo-cim">${kiadas ? 'Bolt, szolgáltatás' : 'Kitől (nem kötelező)'}</span>
@@ -400,7 +408,11 @@ function RogzitoUrlap({ meglevo, kezdoTipus, adatok }) {
             </div>
             <ul class="rogz-lista">${tetelek.map(bontasSor)}</ul>
             <button type="button" class="gomb teljes" onClick=${ujBontas}>+ Bontás</button>
-            ${ellenorzoSav(ell.bontas.hiba, 'Bontások = végösszeg ✓')}
+            ${ellenorzoSav(ell.bontas.hiba, sz.auto ? 'Végösszeg = a bontások összege ✓' : 'Bontások = végösszeg ✓')}
+            ${sz.elteres !== 0 && tetelek.every((t) => t.osszeg > 0) &&
+            html`<button type="button" class="gomb kicsi" onClick=${() => modosit((e) => ({ ...e, vegosszeg: null }))}>
+              Végösszeg legyen a bontások összege (${forint(sz.bontasOsszeg)})
+            </button>`}
           </div>
 
           <div class="kartya">
@@ -439,7 +451,7 @@ function RogzitoUrlap({ meglevo, kezdoTipus, adatok }) {
             </div>
           </div>
 
-          ${ell.hibak.length > 0 && a.vegosszeg > 0 &&
+          ${ell.hibak.length > 0 && sz.vegosszeg > 0 &&
           html`<ul class="hianyzik">${ell.hibak.map((h) => html`<li>${h}</li>`)}</ul>`}
           ${meglevo && html`<button type="button" class="gomb veszely" onClick=${torlesKattintas}>Tétel törlése</button>`}
         </section>

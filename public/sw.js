@@ -44,6 +44,7 @@ const FAJLOK = [
   'assets/js/logic/egyenleg.js',
   'assets/js/logic/eszkoz.js',
   'assets/js/logic/csv.js',
+  'assets/js/logic/kordiagram.js',
   'assets/js/logic/kimeno.js',
   'assets/js/logic/qr.js',
   'assets/js/components/mentes-zar.js',

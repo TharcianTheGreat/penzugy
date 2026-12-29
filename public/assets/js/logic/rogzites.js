@@ -1,8 +1,10 @@
 // A bontásos rögzítés számolásai. Tiszta függvények, DOM nélkül (node --test).
 //
-// Modell: a bontássorok és a fizetési sorok közül mindig az ELSŐ a „maradék” sor: az ő összege
-// nincs beírva, hanem végösszeg − a többi sor összege. Így az utolsó tételt soha nem kell beírni,
-// és a sorok összege mindig egyezik a végösszeggel; hiba csak akkor van, ha a maradék 0 vagy negatív.
+// Modell:
+// - Bontás: minden sor összegét külön kell beírni, a sorok nem vonnak le egymásból. Ha a végösszeg
+//   nincs beírva, az a bontások összege; ha be van írva és eltér tőlük, az hiba (a mentés előtt jelezzük).
+//   Kivétel: egyetlen, összeg nélküli bontássor a teljes végösszeget kapja (egy kategóriás blokk).
+// - Fizetés: az ELSŐ sor a „maradék”: összege végösszeg − a többi sor, így az utolsót nem kell beírni.
 
 import { forint } from './penz.js';
 
@@ -13,12 +15,43 @@ export function ujSor(extra = {}) {
   return { id: crypto.randomUUID(), osszeg: null, ...extra };
 }
 
-/** A sorok a maradékkal kitöltve: az első sor összege a végösszeg és a többi különbsége. */
+/** A fizetési sorok a maradékkal kitöltve: az első sor összege a végösszeg és a többi különbsége. */
 export function maradekkal(vegosszeg, sorok) {
   const tobbi = sorok.slice(1).reduce((s, r) => s + (r.osszeg ?? 0), 0);
   return sorok.map((r, i) =>
     i === 0 ? { ...r, osszeg: (vegosszeg ?? 0) - tobbi, maradek: true } : { ...r, maradek: false }
   );
+}
+
+/**
+ * Az űrlap számolt értékei: a végösszeg (beírt, vagy a bontások összege), a bontássorok (az egyetlen,
+ * összeg nélküli sor „egesz” jelzéssel a végösszeget kapja), az eltérés és a fizetési sorok maradékkal.
+ */
+export function szamitas(a) {
+  const beirt = a.vegosszeg ?? null;
+  const egesz = a.tetelek.length === 1 && a.tetelek[0].osszeg === null;
+  let tetelek;
+  let vegosszeg;
+  let bontasOsszeg;
+  if (egesz) {
+    tetelek = [{ ...a.tetelek[0], osszeg: beirt, egesz: true }];
+    vegosszeg = beirt;
+    bontasOsszeg = beirt ?? 0;
+  } else {
+    tetelek = a.tetelek.map((t) => ({ ...t, egesz: false }));
+    bontasOsszeg = tetelek.reduce((s, t) => s + (t.osszeg ?? 0), 0);
+    vegosszeg = beirt ?? (bontasOsszeg > 0 ? bontasOsszeg : null);
+  }
+  return {
+    vegosszeg,
+    // A végösszeg a bontásokból jön (nincs beírva).
+    auto: beirt === null && !egesz,
+    tetelek,
+    bontasOsszeg,
+    // Pozitív: a bontások többek a beírt végösszegnél; negatív: kevesebbek.
+    elteres: beirt === null || egesz ? 0 : bontasOsszeg - beirt,
+    fizetesek: maradekkal(vegosszeg, a.fizetesek),
+  };
 }
 
 /**
@@ -39,27 +72,27 @@ export function billentyu(ertek, gomb) {
 }
 
 /**
- * Mentés előtti ellenőrzés. A sorok már maradekkal() után értendők.
+ * Mentés előtti ellenőrzés a szamitas() eredményén.
  * Eredmény: { hibak: [szöveg], bontas: {hiba}, fizetes: {hiba} } – a bontas/fizetes.hiba a piros sávba megy.
  */
-export function ellenorzes({ tipus, vegosszeg, tetelek, fizetesek }) {
+export function ellenorzes({ tipus, vegosszeg, tetelek, fizetesek, bontasOsszeg = 0, elteres = 0 }) {
   const hibak = [];
   const eredmeny = { hibak, bontas: { hiba: null }, fizetes: { hiba: null } };
   if (!(vegosszeg > 0)) {
-    hibak.push('Add meg a végösszeget.');
+    hibak.push('Add meg a végösszeget vagy a bontások összegét.');
     return eredmeny;
   }
 
   if (!tetelek.length) hibak.push('Legalább egy bontássor kell.');
   tetelek.forEach((t, i) => {
     if (!t.kategoria_id) hibak.push(`A(z) ${i + 1}. bontássorhoz válassz kategóriát.`);
-    if (i > 0 && !(t.osszeg > 0)) hibak.push(`A(z) ${i + 1}. bontássor összege hiányzik.`);
+    if (!t.egesz && t.osszeg === null) hibak.push(`A(z) ${i + 1}. bontássor összege hiányzik.`);
+    else if (!t.egesz && !(t.osszeg > 0)) hibak.push(`A(z) ${i + 1}. bontássor összege nem lehet 0.`);
   });
-  const elsoBontas = tetelek[0]?.osszeg ?? 0;
-  if (tetelek.length > 1 && elsoBontas <= 0) {
-    eredmeny.bontas.hiba = elsoBontas < 0
-      ? `A bontássorok ${forint(-elsoBontas)}-tal többek a végösszegnél.`
-      : 'A bontássorok kiadják a teljes végösszeget, az első sorra nem marad semmi.';
+  if (elteres !== 0) {
+    eredmeny.bontas.hiba = elteres > 0
+      ? `A bontások összege ${forint(bontasOsszeg)}: ${forint(elteres)}-tal több a végösszegnél.`
+      : `A bontások összege ${forint(bontasOsszeg)}: még ${forint(-elteres)} hiányzik a végösszegből.`;
     hibak.push(eredmeny.bontas.hiba);
   }
 
@@ -81,14 +114,13 @@ export function ellenorzes({ tipus, vegosszeg, tetelek, fizetesek }) {
 
 /** Az űrlap állapotából a szinkronizálható tranzakció-rekord. */
 export function tranzakcioRekord(a, most = new Date()) {
-  const tetelek = maradekkal(a.vegosszeg, a.tetelek);
-  const fizetesek = maradekkal(a.vegosszeg, a.fizetesek);
+  const { vegosszeg, tetelek, fizetesek } = szamitas(a);
   return {
     id: a.id,
     tipus: a.tipus,
     datum: a.datum,
     bolt_id: a.bolt_id ?? null,
-    vegosszeg: a.vegosszeg,
+    vegosszeg,
     megjegyzes: a.megjegyzes?.trim() || null,
     letrehozva: a.letrehozva ?? most.toISOString(),
     tetelek: tetelek.map((t, i) => ({
@@ -117,9 +149,13 @@ export function allapotRekordbol(t, eloCimkek = null) {
     vegosszeg: t.vegosszeg,
     megjegyzes: t.megjegyzes ?? '',
     letrehozva: t.letrehozva,
+    // Egyetlen bontássornál az összeg üresen marad: így a végösszeg módosítása azt is viszi.
     tetelek: [...t.tetelek]
       .sort((a, b) => a.sorrend - b.sorrend)
-      .map((s) => ({ id: s.id, kategoria_id: s.kategoria_id, osszeg: s.osszeg, cimkek: (s.cimkek ?? []).filter(cimkeSzuro), alapbol: false })),
+      .map((s) => ({
+        id: s.id, kategoria_id: s.kategoria_id, osszeg: t.tetelek.length === 1 ? null : s.osszeg,
+        cimkek: (s.cimkek ?? []).filter(cimkeSzuro), alapbol: false,
+      })),
     // A fizetési soroknak nincs tárolt sorrendje: a legnagyobb kerül előre, az lesz a maradék sor.
     fizetesek: [...t.fizetesek]
       .sort((a, b) => b.osszeg - a.osszeg)

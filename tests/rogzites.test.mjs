@@ -2,10 +2,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   alapTarca, allapotRekordbol, billentyu, datumISO, datumSzoveg, ellenorzes, legutobbiBoltok, maradekkal,
-  napEltolas, tranzakcioRekord, ujSor,
+  napEltolas, szamitas, tranzakcioRekord, ujSor,
 } from '../public/assets/js/logic/rogzites.js';
 
-test('maradék: az első sor kapja a különbséget', () => {
+test('fizetés: az első sor kapja a különbséget (maradék)', () => {
   const sorok = [ujSor({ kategoria_id: 'e' }), ujSor({ kategoria_id: 'h', osszeg: 4200 }), ujSor({ kategoria_id: 'd', osszeg: 3000 })];
   const m = maradekkal(18450, sorok);
   assert.deepEqual(m.map((s) => s.osszeg), [11250, 4200, 3000]);
@@ -32,54 +32,108 @@ test('számbillentyűzet', () => {
   assert.equal(billentyu(5, 'x'), 5);
 });
 
-const alap = (extra = {}) => ({
+const urlap = (extra = {}) => ({
   tipus: 'kiadas',
   vegosszeg: 18450,
-  tetelek: maradekkal(18450, [ujSor({ kategoria_id: 'e' }), ujSor({ kategoria_id: 'h', osszeg: 4200 }), ujSor({ kategoria_id: 'd', osszeg: 3000 })]),
-  fizetesek: maradekkal(18450, [ujSor({ tarca_id: 'bank' }), ujSor({ tarca_id: 'kp', osszeg: 3450 })]),
+  tetelek: [ujSor({ kategoria_id: 'e', osszeg: 11250 }), ujSor({ kategoria_id: 'h', osszeg: 4200 }), ujSor({ kategoria_id: 'd', osszeg: 3000 })],
+  fizetesek: [ujSor({ tarca_id: 'bank' }), ujSor({ tarca_id: 'kp', osszeg: 3450 })],
   ...extra,
+});
+const ell = (a) => ellenorzes({ tipus: a.tipus, ...szamitas(a) });
+
+test('bontás: a sorok nem vonnak le egymásból', () => {
+  const sz = szamitas(urlap({ tetelek: [ujSor({ kategoria_id: 'e', osszeg: 5000 }), ujSor({ kategoria_id: 'h', osszeg: 2000 })] }));
+  assert.deepEqual(sz.tetelek.map((t) => t.osszeg), [5000, 2000], 'a második sor nem módosítja az elsőt');
+  assert.equal(sz.bontasOsszeg, 7000);
+  assert.equal(sz.elteres, 7000 - 18450);
+});
+
+test('bontás: beírt végösszeg nélkül a végösszeg a bontások összege', () => {
+  const a = urlap({ vegosszeg: null, tetelek: [ujSor({ kategoria_id: 'e', osszeg: 5000 }), ujSor({ kategoria_id: 'h', osszeg: 2500 })] });
+  const sz = szamitas(a);
+  assert.equal(sz.vegosszeg, 7500);
+  assert.equal(sz.auto, true);
+  assert.equal(sz.elteres, 0);
+  assert.deepEqual(sz.fizetesek.map((f) => f.osszeg), [4050, 3450], 'a fizetés is ehhez igazodik');
+  assert.deepEqual(ell(a).hibak, []);
+  const r = tranzakcioRekord(a);
+  assert.equal(r.vegosszeg, 7500);
+  assert.deepEqual(r.tetelek.map((t) => t.osszeg), [5000, 2500]);
+  // Egy sor is elég: annak az összege lesz a végösszeg.
+  assert.equal(szamitas(urlap({ vegosszeg: null, tetelek: [ujSor({ kategoria_id: 'e', osszeg: 990 })] })).vegosszeg, 990);
+  // Semmi nincs beírva.
+  assert.equal(szamitas(urlap({ vegosszeg: null, tetelek: [ujSor(), ujSor()] })).vegosszeg, null);
+});
+
+test('bontás: egyetlen, összeg nélküli sor a teljes végösszeget kapja', () => {
+  const a = urlap({ tetelek: [ujSor({ kategoria_id: 'e' })], fizetesek: [ujSor({ tarca_id: 'bank' })] });
+  const sz = szamitas(a);
+  assert.equal(sz.tetelek[0].osszeg, 18450);
+  assert.equal(sz.tetelek[0].egesz, true);
+  assert.equal(sz.auto, false);
+  assert.deepEqual(ell(a).hibak, []);
+  assert.equal(tranzakcioRekord(a).tetelek[0].osszeg, 18450);
+  assert.equal(tranzakcioRekord(a).tetelek[0].egesz, undefined, 'a belső jelző nem kerül a rekordba');
 });
 
 test('ellenőrzés: jó blokk', () => {
-  assert.deepEqual(ellenorzes(alap()).hibak, []);
+  assert.deepEqual(ell(urlap()).hibak, []);
+});
+
+test('ellenőrzés: a beírt végösszeg és a bontások eltérése', () => {
+  const tobb = ell(urlap({ vegosszeg: 5000, tetelek: [ujSor({ kategoria_id: 'e', osszeg: 3000 }), ujSor({ kategoria_id: 'h', osszeg: 3200 })] }));
+  assert.match(tobb.bontas.hiba.replace(/\s/g, ' '), /6 200 Ft: 1 200 Ft-tal több a végösszegnél/);
+  const kevesebb = ell(urlap({ vegosszeg: 5000, tetelek: [ujSor({ kategoria_id: 'e', osszeg: 3000 }), ujSor({ kategoria_id: 'h', osszeg: 1500 })] }));
+  assert.match(kevesebb.bontas.hiba.replace(/\s/g, ' '), /még 500 Ft hiányzik/);
+  assert.ok(kevesebb.hibak.includes(kevesebb.bontas.hiba), 'az eltérés megakadályozza a mentést');
+  const egySor = ell(urlap({ vegosszeg: 5000, tetelek: [ujSor({ kategoria_id: 'e', osszeg: 4000 })] }));
+  assert.match(egySor.bontas.hiba.replace(/\s/g, ' '), /még 1 000 Ft hiányzik/, 'egy beírt sornál is számít');
 });
 
 test('ellenőrzés: hibák', () => {
-  assert.deepEqual(ellenorzes(alap({ vegosszeg: 0 })).hibak, ['Add meg a végösszeget.']);
-  const sok = ellenorzes(alap({ tetelek: maradekkal(5000, [ujSor({ kategoria_id: 'e' }), ujSor({ kategoria_id: 'h', osszeg: 6200 })]), vegosszeg: 5000 }));
-  assert.match(sok.bontas.hiba.replace(/\s/g, ' '), /1 200 Ft-tal többek/);
-  const pont = ellenorzes(alap({ vegosszeg: 4200, tetelek: maradekkal(4200, [ujSor({ kategoria_id: 'e' }), ujSor({ kategoria_id: 'h', osszeg: 4200 })]) }));
-  assert.match(pont.bontas.hiba, /nem marad/);
-  const nincsKat = ellenorzes(alap({ tetelek: maradekkal(18450, [ujSor({ kategoria_id: null })]) }));
+  assert.deepEqual(ell(urlap({ vegosszeg: null, tetelek: [ujSor({ kategoria_id: 'e' })] })).hibak, ['Add meg a végösszeget vagy a bontások összegét.']);
+  assert.deepEqual(ell(urlap({ vegosszeg: 0, tetelek: [ujSor({ kategoria_id: 'e' })] })).hibak, ['Add meg a végösszeget vagy a bontások összegét.']);
+  const nincsKat = ell(urlap({ tetelek: [ujSor({ kategoria_id: null })] }));
   assert.ok(nincsKat.hibak.some((h) => h.includes('válassz kategóriát')));
-  const uresSor = ellenorzes(alap({ tetelek: maradekkal(18450, [ujSor({ kategoria_id: 'e' }), ujSor({ kategoria_id: 'h' })]) }));
+  const uresSor = ell(urlap({ tetelek: [ujSor({ kategoria_id: 'e', osszeg: 18450 }), ujSor({ kategoria_id: 'h' })] }));
   assert.ok(uresSor.hibak.some((h) => h.includes('2. bontássor összege hiányzik')));
-  const nincsTarca = ellenorzes(alap({ fizetesek: maradekkal(18450, [ujSor({ tarca_id: null })]) }));
+  const elsoUres = ell(urlap({ tetelek: [ujSor({ kategoria_id: 'e' }), ujSor({ kategoria_id: 'h', osszeg: 4200 })] }));
+  assert.ok(elsoUres.hibak.some((h) => h.includes('1. bontássor összege hiányzik')), 'az első sor sem kap maradékot');
+  const nulla = ell(urlap({ tetelek: [ujSor({ kategoria_id: 'e', osszeg: 18450 }), ujSor({ kategoria_id: 'h', osszeg: 0 })] }));
+  assert.ok(nulla.hibak.some((h) => h.includes('2. bontássor összege nem lehet 0')));
+  const nincsTarca = ell(urlap({ fizetesek: [ujSor({ tarca_id: null })] }));
   assert.ok(nincsTarca.hibak.some((h) => h.includes('válassz tárcát')));
-  const bevetel = ellenorzes(alap({ tipus: 'bevetel', fizetesek: maradekkal(18450, [ujSor({ tarca_id: null })]) }));
+  const bevetel = ell(urlap({ tipus: 'bevetel', fizetesek: [ujSor({ tarca_id: null })] }));
   assert.ok(bevetel.hibak.some((h) => h.includes('érkezési sorhoz')));
+  const sokFizetes = ell(urlap({ fizetesek: [ujSor({ tarca_id: 'bank' }), ujSor({ tarca_id: 'kp', osszeg: 20000 })] }));
+  assert.match(sokFizetes.fizetes.hiba.replace(/\s/g, ' '), /1 550 Ft-tal többek/);
 });
 
 test('rekord és vissza', () => {
-  const urlap = {
+  const u = {
     id: 't1', tipus: 'kiadas', datum: '2026-11-27', bolt_id: 'lidl', vegosszeg: 18450, megjegyzes: '  heti  ',
-    tetelek: [ujSor({ kategoria_id: 'e', cimkek: ['gy', 'gy'] }), ujSor({ kategoria_id: 'h', osszeg: 4200 })],
+    tetelek: [ujSor({ kategoria_id: 'e', osszeg: 14250, cimkek: ['gy', 'gy'] }), ujSor({ kategoria_id: 'h', osszeg: 4200 })],
     fizetesek: [ujSor({ tarca_id: 'bank' })],
   };
-  const r = tranzakcioRekord(urlap, new Date('2026-11-27T10:00:00Z'));
+  const r = tranzakcioRekord(u, new Date('2026-11-27T10:00:00Z'));
   assert.equal(r.megjegyzes, 'heti');
   assert.equal(r.letrehozva, '2026-11-27T10:00:00.000Z');
   assert.deepEqual(r.tetelek.map((t) => [t.osszeg, t.sorrend]), [[14250, 0], [4200, 1]]);
   assert.deepEqual(r.tetelek[0].cimkek, ['gy']);
   assert.equal(r.fizetesek[0].osszeg, 18450);
-  assert.equal(r.tetelek[0].maradek, undefined, 'a belső jelző nem kerül a rekordba');
+  assert.equal(r.fizetesek[0].maradek, undefined, 'a belső jelző nem kerül a rekordba');
 
   const ketFizetes = allapotRekordbol({ ...r, fizetesek: [{ id: 'k', tarca_id: 'kp', osszeg: 3450 }, { id: 'b', tarca_id: 'bank', osszeg: 15000 }] });
   assert.deepEqual(ketFizetes.fizetesek.map((f) => f.tarca_id), ['bank', 'kp'], 'a legnagyobb fizetés kerül előre');
   const vissza = allapotRekordbol({ ...r, tetelek: [...r.tetelek].reverse() });
-  assert.deepEqual(vissza.tetelek.map((t) => t.kategoria_id), ['e', 'h'], 'sorrend szerint');
-  assert.equal(maradekkal(vissza.vegosszeg, vissza.tetelek)[0].osszeg, 14250, 'a maradék visszaadja az eredetit');
+  assert.deepEqual(vissza.tetelek.map((t) => [t.kategoria_id, t.osszeg]), [['e', 14250], ['h', 4200]], 'sorrend szerint, összeggel');
+  assert.deepEqual(ell(vissza).hibak, []);
   assert.equal(tranzakcioRekord(vissza).letrehozva, r.letrehozva, 'szerkesztéskor megmarad a létrehozás ideje');
+
+  // Egy bontássoros tételnél a sor összege üres marad, így a végösszeg átírása azt is viszi.
+  const egy = allapotRekordbol({ ...r, tetelek: [{ ...r.tetelek[0], osszeg: 18450 }] });
+  assert.equal(egy.tetelek[0].osszeg, null);
+  assert.equal(tranzakcioRekord({ ...egy, vegosszeg: 20000, fizetesek: [ujSor({ tarca_id: 'bank' })] }).tetelek[0].osszeg, 20000);
 });
 
 test('dátumok', () => {

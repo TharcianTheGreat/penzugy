@@ -682,6 +682,8 @@ h2 { font-size: 1rem; }
 }
 .sor-osszeg.aktiv { border-color: var(--fo); }
 .sor-osszeg.maradek { border-style: dashed; color: var(--halvany); cursor: default; }
+.sor-osszeg.egesz { border-style: dashed; color: var(--halvany); }
+.sor-osszeg.egesz.aktiv { color: inherit; }
 .sor-osszeg small { font-size: .6875rem; font-weight: 500; line-height: 1; }
 .cimke-gomb { font-weight: 700; color: var(--halvany); border: 0; background: transparent; cursor: pointer; font-size: 1.1rem; }
 .cimke-gomb.van { color: var(--fo); }
@@ -975,6 +977,26 @@ h2 { font-size: 1rem; }
 .sav-reszletek ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; font-size: .9375rem; }
 .sav-reszletek li { display: flex; justify-content: space-between; color: var(--halvany); }
 .sav-reszletek .gomb { justify-self: start; }
+
+/* Kördiagram a havi költésről */
+.kordiagram { position: relative; width: min(240px, 75%); margin: 4px auto 16px; }
+.kordiagram svg { display: block; width: 100%; height: auto; overflow: visible; }
+.kordiagram .cikk { cursor: pointer; stroke: var(--felulet); stroke-width: .8; transition: opacity .15s, transform .15s; transform-origin: 50px 50px; }
+.kordiagram .cikk:hover { transform: scale(1.03); }
+.kordiagram .cikk.halvanyitott { opacity: .3; }
+.kordiagram-kozep {
+  position: absolute;
+  inset: 24%;
+  display: grid;
+  place-content: center;
+  gap: 2px;
+  text-align: center;
+  pointer-events: none;
+}
+.kordiagram-kozep strong { font-size: 1.125rem; font-variant-numeric: tabular-nums; line-height: 1.1; }
+.kordiagram-kozep small { color: var(--halvany); font-size: .75rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.kozep-ikon { font-size: 1.4rem; line-height: 1; }
+@media (prefers-reduced-motion: reduce) { .kordiagram .cikk { transition: none; } .kordiagram .cikk:hover { transform: none; } }
 
 /* Mentés és PIN (8. lépés) --------------------------------------------------------- */
 
